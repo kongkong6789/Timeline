@@ -1,0 +1,736 @@
+{
+  "projects": [
+    {
+      "id": "PRJ-001",
+      "name": "IHG One Rewards 双视频制作",
+      "client": "IHG One Rewards",
+      "type": "品牌视频",
+      "status": "进行中",
+      "startDate": "2026-12-08",
+      "deadline": "2027-01-29",
+      "holidays": [
+        "2027-01-01"
+      ],
+      "color": "#0f766e",
+      "source": "演示项目",
+      "tasks": [
+        {
+          "id": "A01",
+          "name": "需求 Brief 拆解与信息核对",
+          "phase": "kickoff",
+          "role": "producer",
+          "manualStart": "2026-12-08",
+          "duration": 2,
+          "headcount": 1,
+          "intensity": 1,
+          "deps": [],
+          "deliverables": [
+            "需求拆解清单"
+          ],
+          "note": ""
+        },
+        {
+          "id": "A02",
+          "name": "双支视频内容架构与信息分配",
+          "phase": "concept",
+          "role": "creative",
+          "manualStart": "2026-12-10",
+          "duration": 3,
+          "headcount": 1,
+          "intensity": 1,
+          "deps": [
+            "A01"
+          ],
+          "deliverables": [
+            "Hero 内容结构",
+            "Points 内容结构"
+          ],
+          "note": ""
+        },
+        {
+          "id": "A03",
+          "name": "两支视频脚本与旁白",
+          "phase": "develop",
+          "role": "script",
+          "manualStart": "2026-12-15",
+          "duration": 4,
+          "headcount": 2,
+          "intensity": 1,
+          "deps": [
+            "A02"
+          ],
+          "deliverables": [
+            "脚本初稿",
+            "旁白 / 屏幕文案"
+          ],
+          "note": ""
+        },
+        {
+          "id": "A04",
+          "name": "视觉风格与分镜设计",
+          "phase": "prep",
+          "role": "design",
+          "manualStart": "2026-12-21",
+          "duration": 3,
+          "headcount": 2,
+          "intensity": 1,
+          "deps": [
+            "A03"
+          ],
+          "deliverables": [
+            "视觉风格板",
+            "两支视频分镜"
+          ],
+          "note": ""
+        },
+        {
+          "id": "A05",
+          "name": "脚本与分镜客户确认",
+          "phase": "review",
+          "role": "client",
+          "manualStart": "2026-12-24",
+          "duration": 2,
+          "headcount": 1,
+          "intensity": 1,
+          "deps": [
+            "A04"
+          ],
+          "deliverables": [
+            "客户确认记录"
+          ],
+          "note": ""
+        },
+        {
+          "id": "A06",
+          "name": "两支视频镜头制作",
+          "phase": "production",
+          "role": "motion",
+          "manualStart": "2026-12-28",
+          "duration": 6,
+          "headcount": 3,
+          "intensity": 1,
+          "deps": [
+            "A05"
+          ],
+          "deliverables": [
+            "视频镜头素材"
+          ],
+          "note": ""
+        },
+        {
+          "id": "A07",
+          "name": "粗剪与音频包装",
+          "phase": "post",
+          "role": "editor",
+          "manualStart": "2027-01-07",
+          "duration": 4,
+          "headcount": 2,
+          "intensity": 1,
+          "deps": [
+            "A06"
+          ],
+          "deliverables": [
+            "两支视频粗剪版"
+          ],
+          "note": ""
+        },
+        {
+          "id": "A08",
+          "name": "第一轮审核与修改",
+          "phase": "review",
+          "role": "client",
+          "manualStart": "2027-01-13",
+          "duration": 2,
+          "headcount": 1,
+          "intensity": 1,
+          "deps": [
+            "A07"
+          ],
+          "deliverables": [
+            "审核意见"
+          ],
+          "note": ""
+        },
+        {
+          "id": "A09",
+          "name": "精剪、质量检查与交付",
+          "phase": "deliver",
+          "role": "producer",
+          "manualStart": "2027-01-15",
+          "duration": 3,
+          "headcount": 2,
+          "intensity": 1,
+          "deps": [
+            "A08"
+          ],
+          "deliverables": [
+            "两支主视频 Final"
+          ],
+          "note": ""
+        }
+      ]
+    },
+    {
+      "id": "PRJ-002",
+      "name": "LABOH 新品平面拍摄",
+      "client": "LABOH",
+      "type": "平面拍摄",
+      "status": "进行中",
+      "startDate": "2026-12-10",
+      "deadline": "2026-12-30",
+      "holidays": [],
+      "color": "#2563eb",
+      "source": "演示项目",
+      "tasks": [
+        {
+          "id": "B01",
+          "name": "新品需求与拍摄范围确认",
+          "phase": "kickoff",
+          "role": "producer",
+          "manualStart": "2026-12-10",
+          "duration": 1,
+          "headcount": 1,
+          "intensity": 1,
+          "deps": [],
+          "deliverables": [
+            "拍摄需求清单"
+          ],
+          "note": ""
+        },
+        {
+          "id": "B02",
+          "name": "创意方向与视觉方案",
+          "phase": "concept",
+          "role": "creative",
+          "manualStart": "2026-12-11",
+          "duration": 3,
+          "headcount": 1,
+          "intensity": 1,
+          "deps": [
+            "B01"
+          ],
+          "deliverables": [
+            "Moodboard",
+            "视觉方向"
+          ],
+          "note": ""
+        },
+        {
+          "id": "B03",
+          "name": "场地、道具与造型准备",
+          "phase": "prep",
+          "role": "design",
+          "manualStart": "2026-12-16",
+          "duration": 3,
+          "headcount": 2,
+          "intensity": 1,
+          "deps": [
+            "B02"
+          ],
+          "deliverables": [
+            "拍摄准备清单"
+          ],
+          "note": ""
+        },
+        {
+          "id": "B04",
+          "name": "拍摄方案确认",
+          "phase": "review",
+          "role": "client",
+          "manualStart": "2026-12-21",
+          "duration": 1,
+          "headcount": 1,
+          "intensity": 1,
+          "deps": [
+            "B03"
+          ],
+          "deliverables": [
+            "拍摄方案确认"
+          ],
+          "note": ""
+        },
+        {
+          "id": "B05",
+          "name": "新品平面拍摄",
+          "phase": "production",
+          "role": "motion",
+          "manualStart": "2026-12-22",
+          "duration": 1,
+          "headcount": 3,
+          "intensity": 1,
+          "deps": [
+            "B04"
+          ],
+          "deliverables": [
+            "原始拍摄素材"
+          ],
+          "note": ""
+        },
+        {
+          "id": "B06",
+          "name": "选片与精修",
+          "phase": "post",
+          "role": "editor",
+          "manualStart": "2026-12-23",
+          "duration": 4,
+          "headcount": 2,
+          "intensity": 1,
+          "deps": [
+            "B05"
+          ],
+          "deliverables": [
+            "精修图片"
+          ],
+          "note": ""
+        },
+        {
+          "id": "B07",
+          "name": "成片审核与最终交付",
+          "phase": "deliver",
+          "role": "producer",
+          "manualStart": "2026-12-29",
+          "duration": 1,
+          "headcount": 1,
+          "intensity": 1,
+          "deps": [
+            "B06"
+          ],
+          "deliverables": [
+            "最终图片包"
+          ],
+          "note": ""
+        }
+      ]
+    },
+    {
+      "id": "PRJ-003",
+      "name": "WEV 电商详情页改版",
+      "client": "WEV",
+      "type": "电商设计",
+      "status": "进行中",
+      "startDate": "2026-12-15",
+      "deadline": "2027-01-15",
+      "holidays": [
+        "2027-01-01"
+      ],
+      "color": "#c2410c",
+      "source": "演示项目",
+      "tasks": [
+        {
+          "id": "C01",
+          "name": "现有页面与竞品资料梳理",
+          "phase": "kickoff",
+          "role": "producer",
+          "manualStart": "2026-12-15",
+          "duration": 2,
+          "headcount": 1,
+          "intensity": 1,
+          "deps": [],
+          "deliverables": [
+            "页面问题清单"
+          ],
+          "note": ""
+        },
+        {
+          "id": "C02",
+          "name": "页面内容架构与卖点规划",
+          "phase": "concept",
+          "role": "creative",
+          "manualStart": "2026-12-17",
+          "duration": 2,
+          "headcount": 1,
+          "intensity": 1,
+          "deps": [
+            "C01"
+          ],
+          "deliverables": [
+            "页面结构图"
+          ],
+          "note": ""
+        },
+        {
+          "id": "C03",
+          "name": "详情页文案撰写",
+          "phase": "develop",
+          "role": "script",
+          "manualStart": "2026-12-21",
+          "duration": 3,
+          "headcount": 1,
+          "intensity": 1,
+          "deps": [
+            "C02"
+          ],
+          "deliverables": [
+            "详情页文案"
+          ],
+          "note": ""
+        },
+        {
+          "id": "C04",
+          "name": "详情页视觉设计",
+          "phase": "prep",
+          "role": "design",
+          "manualStart": "2026-12-24",
+          "duration": 5,
+          "headcount": 2,
+          "intensity": 1,
+          "deps": [
+            "C03"
+          ],
+          "deliverables": [
+            "设计初稿"
+          ],
+          "note": ""
+        },
+        {
+          "id": "C05",
+          "name": "品牌审核与修改",
+          "phase": "review",
+          "role": "client",
+          "manualStart": "2027-01-04",
+          "duration": 2,
+          "headcount": 1,
+          "intensity": 1,
+          "deps": [
+            "C04"
+          ],
+          "deliverables": [
+            "审核意见"
+          ],
+          "note": ""
+        },
+        {
+          "id": "C06",
+          "name": "页面精修与切图",
+          "phase": "post",
+          "role": "design",
+          "manualStart": "2027-01-06",
+          "duration": 3,
+          "headcount": 2,
+          "intensity": 1,
+          "deps": [
+            "C05"
+          ],
+          "deliverables": [
+            "页面终稿",
+            "切图资源"
+          ],
+          "note": ""
+        },
+        {
+          "id": "C07",
+          "name": "上线检查与交付",
+          "phase": "deliver",
+          "role": "qa",
+          "manualStart": "2027-01-11",
+          "duration": 2,
+          "headcount": 1,
+          "intensity": 1,
+          "deps": [
+            "C06"
+          ],
+          "deliverables": [
+            "上线检查清单"
+          ],
+          "note": ""
+        }
+      ]
+    },
+    {
+      "id": "PRJ-004",
+      "name": "NARKA 社媒短视频内容",
+      "client": "NARKA",
+      "type": "短视频",
+      "status": "待启动",
+      "startDate": "2027-01-05",
+      "deadline": "2027-02-05",
+      "holidays": [],
+      "color": "#7c3aed",
+      "source": "演示项目",
+      "tasks": [
+        {
+          "id": "D01",
+          "name": "月度内容主题策划",
+          "phase": "concept",
+          "role": "creative",
+          "manualStart": "2027-01-05",
+          "duration": 2,
+          "headcount": 1,
+          "intensity": 1,
+          "deps": [],
+          "deliverables": [
+            "内容主题表"
+          ],
+          "note": ""
+        },
+        {
+          "id": "D02",
+          "name": "短视频脚本与分镜",
+          "phase": "develop",
+          "role": "script",
+          "manualStart": "2027-01-07",
+          "duration": 2,
+          "headcount": 2,
+          "intensity": 1,
+          "deps": [
+            "D01"
+          ],
+          "deliverables": [
+            "脚本与分镜"
+          ],
+          "note": ""
+        },
+        {
+          "id": "D03",
+          "name": "拍摄准备与产品寄样",
+          "phase": "prep",
+          "role": "producer",
+          "manualStart": "2027-01-11",
+          "duration": 2,
+          "headcount": 1,
+          "intensity": 1,
+          "deps": [
+            "D02"
+          ],
+          "deliverables": [
+            "拍摄准备清单"
+          ],
+          "note": ""
+        },
+        {
+          "id": "D04",
+          "name": "短视频拍摄",
+          "phase": "production",
+          "role": "motion",
+          "manualStart": "2027-01-13",
+          "duration": 2,
+          "headcount": 3,
+          "intensity": 1,
+          "deps": [
+            "D03"
+          ],
+          "deliverables": [
+            "原始素材"
+          ],
+          "note": ""
+        },
+        {
+          "id": "D05",
+          "name": "剪辑、字幕与音乐包装",
+          "phase": "post",
+          "role": "editor",
+          "manualStart": "2027-01-15",
+          "duration": 5,
+          "headcount": 2,
+          "intensity": 1,
+          "deps": [
+            "D04"
+          ],
+          "deliverables": [
+            "短视频初版"
+          ],
+          "note": ""
+        },
+        {
+          "id": "D06",
+          "name": "品牌审核与修改",
+          "phase": "review",
+          "role": "client",
+          "manualStart": "2027-01-22",
+          "duration": 2,
+          "headcount": 1,
+          "intensity": 1,
+          "deps": [
+            "D05"
+          ],
+          "deliverables": [
+            "修改意见"
+          ],
+          "note": ""
+        },
+        {
+          "id": "D07",
+          "name": "最终交付与发布素材整理",
+          "phase": "deliver",
+          "role": "producer",
+          "manualStart": "2027-01-26",
+          "duration": 1,
+          "headcount": 1,
+          "intensity": 1,
+          "deps": [
+            "D06"
+          ],
+          "deliverables": [
+            "最终视频与发布文案"
+          ],
+          "note": ""
+        }
+      ]
+    }
+  ],
+  "permissions": {
+    "roles": [
+      {
+        "id": "admin",
+        "name": "系统管理员",
+        "description": "拥有所有模块的完整管理权限",
+        "permissions": {
+          "calendar": [
+            "view",
+            "create",
+            "edit",
+            "delete",
+            "export",
+            "manage"
+          ],
+          "projects": [
+            "view",
+            "create",
+            "edit",
+            "delete",
+            "export",
+            "manage"
+          ],
+          "tasks": [
+            "view",
+            "create",
+            "edit",
+            "delete",
+            "export",
+            "manage"
+          ],
+          "resources": [
+            "view",
+            "create",
+            "edit",
+            "delete",
+            "export",
+            "manage"
+          ],
+          "projectSettings": [
+            "view",
+            "create",
+            "edit",
+            "delete",
+            "export",
+            "manage"
+          ],
+          "permissions": [
+            "view",
+            "create",
+            "edit",
+            "delete",
+            "export",
+            "manage"
+          ]
+        }
+      },
+      {
+        "id": "project_manager",
+        "name": "项目负责人",
+        "description": "负责项目创建、排期维护和任务协同",
+        "permissions": {
+          "calendar": [
+            "view",
+            "export"
+          ],
+          "projects": [
+            "view",
+            "create",
+            "edit",
+            "export"
+          ],
+          "tasks": [
+            "view",
+            "create",
+            "edit",
+            "export"
+          ],
+          "resources": [
+            "view"
+          ],
+          "projectSettings": [
+            "view",
+            "edit"
+          ],
+          "permissions": [
+            "view"
+          ]
+        }
+      },
+      {
+        "id": "member",
+        "name": "项目成员",
+        "description": "查看项目与日历，并维护分配给自己的任务",
+        "permissions": {
+          "calendar": [
+            "view"
+          ],
+          "projects": [
+            "view"
+          ],
+          "tasks": [
+            "view",
+            "edit"
+          ],
+          "resources": [
+            "view"
+          ],
+          "projectSettings": [],
+          "permissions": []
+        }
+      },
+      {
+        "id": "viewer",
+        "name": "只读访客",
+        "description": "仅查看授权范围内的项目与排期",
+        "permissions": {
+          "calendar": [
+            "view"
+          ],
+          "projects": [
+            "view"
+          ],
+          "tasks": [
+            "view"
+          ],
+          "resources": [
+            "view"
+          ],
+          "projectSettings": [],
+          "permissions": []
+        }
+      }
+    ],
+    "users": [
+      {
+        "id": "U-001",
+        "name": "系统管理员",
+        "department": "系统管理",
+        "roleId": "admin",
+        "status": "启用"
+      },
+      {
+        "id": "U-002",
+        "name": "项目负责人 A",
+        "department": "项目管理",
+        "roleId": "project_manager",
+        "status": "启用"
+      },
+      {
+        "id": "U-003",
+        "name": "项目成员 A",
+        "department": "内容制作",
+        "roleId": "member",
+        "status": "启用"
+      },
+      {
+        "id": "U-004",
+        "name": "外部协作访客",
+        "department": "外部协作",
+        "roleId": "viewer",
+        "status": "启用"
+      }
+    ]
+  }
+}

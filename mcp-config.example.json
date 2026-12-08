@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "timeline": {
+      "command": "docker",
+      "args": ["compose", "-f", "D:/Niffler/timeline/compose.yaml", "exec", "-T", "backend", "python", "manage.py", "timeline_mcp"]
+    }
+  }
+}
