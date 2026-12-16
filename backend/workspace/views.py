@@ -1,13 +1,17 @@
 import json
 import re
+from uuid import UUID
 from datetime import date
 from pathlib import Path
 
-from django.http import JsonResponse
+from django.db import transaction
+from django.http import FileResponse, JsonResponse
+from django.shortcuts import get_object_or_404
+from io import BytesIO
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
 
-from .models import Workspace
+from .models import DeliveryAttachment, Workspace
 
 SEED = json.loads(Path(__file__).with_name("seed.json").read_text(encoding="utf-8"))
 
@@ -69,7 +73,29 @@ def valid_task(task):
         and 0.1 <= task["intensity"] <= 1
         and strings(task.get("deps"))
         and strings(task.get("deliverables"))
+        and task.get("status", "未开始") in ("待更新", "待确认", "未开始", "进行中", "已完成", "done")
+        and valid_delivery_attachments(task)
     )
+
+
+def valid_delivery_attachments(task):
+    entries = task.get("deliveryAttachments", [])
+    if not isinstance(entries, list):
+        return False
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("item") not in task["deliverables"]:
+            return False
+        name = entry.get("name")
+        key = entry.get("id")
+        if (not isinstance(name, str) or not 0 < len(name) <= 255
+                or any(ord(char) < 32 for char in name) or not isinstance(key, str)):
+            return False
+        try:
+            if str(UUID(key)) != key:
+                return False
+        except ValueError:
+            return False
+    return len({entry["item"] for entry in entries}) == len(entries)
 
 
 def valid_permissions(permissions):
@@ -92,6 +118,61 @@ def valid_permissions(permissions):
     )
 
 
+def valid_total_timeline(items):
+    if not isinstance(items, list) or len(items) > 200:
+        return False
+    for item in items:
+        if not isinstance(item, dict) or not all(isinstance(item.get(key), str) for key in ("id", "name", "brand", "description")):
+            return False
+        if not all(valid_date(item.get(key)) for key in ("startDate", "endDate")):
+            return False
+        tasks, plan = item.get("tasks"), item.get("propagation")
+        if not isinstance(tasks, list) or not isinstance(plan, dict):
+            return False
+        if "startDate" in plan and not valid_date(plan["startDate"]):
+            return False
+        if not all(isinstance(task, dict) and all(isinstance(task.get(key), str) for key in
+                   ("id", "category", "subcategory", "publish", "deadline", "owner", "detail", "status")) for task in tasks):
+            return False
+        dates, strategy, rows = (plan.get(key) for key in ("dates", "strategy", "rows"))
+        if not strings(dates) or not 1 <= len(dates) <= 120 or not isinstance(strategy, list) or not isinstance(rows, list):
+            return False
+        for phase in strategy:
+            if not isinstance(phase, dict) or not isinstance(phase.get("text"), str):
+                return False
+            offset, span = phase.get("startOffset"), phase.get("span")
+            if type(offset) is not int or type(span) is not int or offset < 0 or span < 1 or offset + span > len(dates):
+                return False
+        for row in rows:
+            if not isinstance(row, dict) or not all(isinstance(row.get(key), str) for key in ("category", "channel")):
+                return False
+            cells = row.get("cells")
+            if not isinstance(cells, list) or not all(isinstance(cell, dict) and
+                isinstance(cell.get("text"), str) and type(cell.get("span")) is int and cell["span"] > 0 for cell in cells):
+                return False
+            if sum(cell["span"] for cell in cells) != len(dates):
+                return False
+    return len({item["id"] for item in items}) == len(items)
+
+
+def valid_people(people):
+    if not isinstance(people, list) or len(people) > 3000:
+        return False
+    for person in people:
+        if not isinstance(person, dict):
+            return False
+        for key, length in (("id", 64), ("name", 80), ("title", 200), ("department", 100)):
+            value = person.get(key)
+            if not isinstance(value, str) or len(value) > length:
+                return False
+        title_english = person.get("titleEnglish", "")
+        if not isinstance(title_english, str) or len(title_english) > 160:
+            return False
+        if not all(person[key].strip() for key in ("id", "name", "title")):
+            return False
+    return len({person["id"] for person in people}) == len(people)
+
+
 def valid_payload(data):
     if not isinstance(data, dict) or type(data.get("revision")) is not int or data["revision"] < 0:
         return False
@@ -101,34 +182,67 @@ def valid_payload(data):
         and all(valid_project(project) for project in projects)
         and len({project["id"] for project in projects}) == len(projects)
         and valid_permissions(data.get("permissions"))
+        and ("totalTimeline" not in data or valid_total_timeline(data["totalTimeline"]))
+        and ("people" not in data or valid_people(data["people"]))
     )
 
 
 @ensure_csrf_cookie
-@require_http_methods(["GET", "PUT"])
+@require_http_methods(["GET", "PUT", "POST"])
 def workspace(request):
     if request.method == "GET":
         record, _ = Workspace.objects.get_or_create(pk=1, defaults=SEED)
         response = JsonResponse({
             "revision": record.revision, "projects": record.projects, "permissions": record.permissions,
+            "totalTimeline": record.total_timeline,
+            "people": record.people,
         })
         response["Cache-Control"] = "no-store"
         return response
 
     try:
-        data = json.loads(request.body, parse_constant=reject_constant)
+        raw = request.POST.get("snapshot", "") if request.method == "POST" else request.body
+        data = json.loads(raw, parse_constant=reject_constant)
     except (ValueError, RecursionError):
         return JsonResponse({"error": "请求必须包含有效的 JSON。"}, status=400)
     if not valid_payload(data):
         return JsonResponse({"error": "项目、任务或权限数据格式无效。"}, status=400)
 
     revision = data["revision"]
-    updated = Workspace.objects.filter(pk=1, revision=revision).update(
-        revision=revision + 1, projects=data["projects"], permissions=data["permissions"],
-    )
-    if not updated:
-        return JsonResponse({"error": "其他页面已保存修改。请刷新后重新提交。"}, status=409)
+    extra = {"total_timeline": data["totalTimeline"]} if "totalTimeline" in data else {}
+    if "people" in data:
+        extra["people"] = data["people"]
+    attachments = [entry for project in data["projects"] for task in project["tasks"]
+                   for entry in task.get("deliveryAttachments", [])]
+    references = {entry["id"]: entry["name"] for entry in attachments}
+    files = request.FILES
+    if sum(file.size for file in files.values()) > 50 * 1024 * 1024 or any(
+           key not in references or not 0 < file.size <= 25 * 1024 * 1024
+           or len(files.getlist(key)) != 1 for key, file in files.items()):
+        return JsonResponse({"error": "附件必须对应交付物，单个文件最多 25 MB，每次合计最多 50 MB。"}, status=400)
+    with transaction.atomic():
+        updated = Workspace.objects.filter(pk=1, revision=revision).update(
+            revision=revision + 1, projects=data["projects"], permissions=data["permissions"], **extra,
+        )
+        if not updated:
+            return JsonResponse({"error": "其他页面已保存修改。请刷新后重新提交。"}, status=409)
+        existing = {str(key) for key in DeliveryAttachment.objects.filter(pk__in=references).values_list("pk", flat=True)}
+        if existing | set(files) != set(references) or existing & set(files):
+            transaction.set_rollback(True)
+            return JsonResponse({"error": "附件已更新或不存在，请重新选择文件。"}, status=400)
+        for key, file in files.items():
+            DeliveryAttachment.objects.create(id=key, name=references[key], content=file.read())
+        DeliveryAttachment.objects.exclude(pk__in=references).delete()
     return JsonResponse({"revision": revision + 1})
+
+
+@require_http_methods(["GET"])
+def delivery_attachment(request, attachment_id):
+    attachment = get_object_or_404(DeliveryAttachment, pk=attachment_id)
+    response = FileResponse(BytesIO(attachment.content), as_attachment=True,
+                            filename=attachment.name, content_type="application/octet-stream")
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 def reject_constant(value):

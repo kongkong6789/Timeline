@@ -1,53 +1,88 @@
 <script setup>
-import { onMounted } from "vue"
+import { computed, onMounted, ref } from "vue"
+import ProjectSettings from "./ProjectSettings.vue"
+import TaskDelivery from "./TaskDelivery.vue"
+import AccessControl from "./AccessControl.vue"
+import WorkspaceHeader from "./WorkspaceHeader.vue"
 import { useTimeline } from "./timeline.js"
 
-const { view, start, click, change, input, exportXlsx, exportPdf, print } = useTimeline()
+const { view, start, click, change, input, submit, dblclick, keydown, focusout, exportDeliveryXlsx, exportXlsx, exportPdf, print,
+  permissionModules, permissionActions, defaultPermissions, savePermissions,
+  selectSettingsProject, saveProjectSettings, removeSettingsProject,
+  createSettingsProject, openProjectTimeline } = useTimeline()
+const projectSettings = ref(null)
+const taskDelivery = ref(null)
+const navigation = [
+  { title: "项目工作台", items: [
+    { id: "calendar", title: "项目 TIMELINE", icon: "▦" },
+    { id: "production", title: "总TIMELINE", icon: "▤" },
+    { id: "projects", title: "项目列表", icon: "▣" },
+    { id: "tasks", title: "任务与交付物", icon: "☷" },
+  ] },
+  { title: "配置", items: [
+    { id: "settings", title: "项目设置", icon: "⚙" },
+    { id: "people", title: "人员管理", icon: "♧" },
+    { id: "permissions", title: "权限管理", icon: "♙" },
+  ] },
+]
+const pageTitle = computed(() => navigation.flatMap(group => group.items).find(item => item.id === view.page)?.title ?? "项目 TIMELINE")
+const projectPicker = computed(() => {
+  if (["projects", "people", "permissions"].includes(view.page)) return null
+  if (view.page === "settings") {
+    if (!view.settingsProject) return null
+    return { id: "settingsProjectSelect", label: "当前项目", value: view.settingsProject.id, options: view.projects }
+  }
+  if (view.page === "production") {
+    if (!view.productionProjectId) return null
+    return { id: "totalTimelineProjectSelect", label: "总TIMELINE项目", value: view.productionProjectId, options: view.productionProjects }
+  }
+  return { id: "projectScope", label: "项目范围", value: view.scope, options: [{ id: "all", name: "全部项目" }, ...view.projects] }
+})
+function downloadExcel() {
+  if (view.page === "tasks") return exportDeliveryXlsx(taskDelivery.value.exportRows())
+  return exportXlsx()
+}
+function changeSettingsProject(event) {
+  if (projectSettings.value?.hasChanges() && !window.confirm("当前项目有未保存的修改。仍要切换项目吗？")) {
+    event.target.value = view.settingsProject.id
+    return
+  }
+  selectSettingsProject(event.target.value)
+}
 onMounted(start)
 </script>
 
 <template>
-<div @click="click" @change="change" @input="input">
+<div @click="click" @change="change" @input="input" @submit="submit" @dblclick="dblclick" @keydown="keydown" @focusout="focusout">
 <div v-if="view.ready" class="shell">
  <aside class="sidebar">
   <div class="brand"><span class="brand-mark">TL</span><span><strong>TIMELINE STUDIO</strong><small>多项目智能排期工作台</small></span></div>
-  <div class="nav-label">项目工作台</div>
-  <button class="nav-btn" data-page="calendar" :aria-current="view.page === 'calendar' ? 'page' : undefined"><span class="nav-icon">▦</span>项目 TIMELINE</button>
-  <button class="nav-btn" data-page="projects" :aria-current="view.page === 'projects' ? 'page' : undefined"><span class="nav-icon">▣</span>项目列表</button>
-  <button class="nav-btn" data-page="tasks" :aria-current="view.page === 'tasks' ? 'page' : undefined"><span class="nav-icon">☷</span>任务与交付物</button>
-  <div class="nav-label">配置</div>
-  <button class="nav-btn" data-page="settings" :aria-current="view.page === 'settings' ? 'page' : undefined"><span class="nav-icon">⚙</span>项目设置</button>
-  <button class="nav-btn" data-page="permissions" :aria-current="view.page === 'permissions' ? 'page' : undefined"><span class="nav-icon">♙</span>权限管理</button>
+  <template v-for="group in navigation" :key="group.title">
+   <div class="nav-label">{{ group.title }}</div>
+   <button v-for="item in group.items" :key="item.id" class="nav-btn" :data-page="item.id" :aria-current="view.page === item.id ? 'page' : undefined"><span class="nav-icon">{{ item.icon }}</span>{{ item.title }}</button>
+  </template>
   <div class="sidebar-foot">
    <span class="demo-tag"><i></i>Timeline 工作区</span>
    <small><span role="status">{{ view.sync }}</span></small>
   </div>
  </aside>
  <main class="main">
-  <header class="topbar">
-   <div class="project-ident">
-    <div class="eyebrow">TIMELINE WORKSPACE</div>
-    <strong id="topTitle">{{ view.title }}</strong>
-    <small id="topSubtitle">{{ view.subtitle }}</small>
-   </div>
-   <div class="top-controls" role="group" aria-label="项目操作工具栏">
-    <div class="toolbar-project-filter">
-     <label class="toolbar-scope-label" for="projectScope">项目范围</label>
-     <div class="toolbar-select-wrap">
-      <span class="toolbar-select-icon"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18M9 5V3m6 2V3"/></svg></span>
-      <select id="projectScope" aria-label="项目范围" :value="view.scope"><option value="all">全部项目</option><option v-for="project in view.projects" :key="project.id" :value="project.id">{{ project.name }}</option></select>
-      <span class="toolbar-select-chevron"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
-     </div>
-    </div>
-    <div class="toolbar-divider" aria-hidden="true"></div>
-    <div class="toolbar-actions">
-     <button class="btn-line toolbar-action" id="exportBtn" @click="exportXlsx"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>导出 Excel</span></button>
-     <button class="btn-line toolbar-action" id="pdfBtn" @click="exportPdf"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 17H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/><path d="M18 12h.01"/></svg><span>下载 PDF</span></button>
-     <button class="btn-line toolbar-action" id="printBtn" @click="print">打印</button>
-    </div>
-   </div>
-  </header>
-  <div class="content" id="appContent" v-html="view.content"></div>
+  <WorkspaceHeader :title="pageTitle" :picker="projectPicker" :show-actions="!!projectPicker || view.page === 'projects'" :show-print="view.page !== 'settings'"
+   :system-permissions="view.page === 'permissions'" @settings-change="changeSettingsProject"
+   @excel="downloadExcel" @pdf="exportPdf" @print="print" />
+  <div v-if="view.page === 'settings'" class="content" id="appContent">
+   <ProjectSettings ref="projectSettings" :project="view.settingsProject" :sync="view.sync"
+    @preview="openProjectTimeline" @create="createSettingsProject" @save="saveProjectSettings"
+    @remove="removeSettingsProject" />
+  </div>
+  <div v-else-if="view.page === 'tasks'" class="content" id="appContent">
+   <TaskDelivery ref="taskDelivery" :projects="view.deliveryProjects" :scope="view.scope" />
+  </div>
+  <div v-else-if="view.page !== 'permissions'" class="content" id="appContent" v-html="view.content"></div>
+  <div v-show="view.page === 'permissions'" class="content" :id="view.page === 'permissions' ? 'appContent' : undefined">
+   <AccessControl :configuration="view.permissionsConfiguration" :defaults="defaultPermissions"
+    :modules="permissionModules" :actions="permissionActions" :saving="view.permissionsSaving" @save="savePermissions" />
+  </div>
  </main>
 </div>
 <p v-else class="content" role="status">{{ view.sync }}</p>

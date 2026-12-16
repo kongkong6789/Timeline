@@ -1,0 +1,235 @@
+const iconPaths = {
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9M16 3.2a4 4 0 0 1 0 7.6"/><circle cx="9" cy="7" r="4"/>',
+  building: '<path d="M3 21h18M5 21V5l7-3 7 3v16M9 8h.01M15 8h.01M9 12h.01M15 12h.01M10 21v-5h4v5"/>',
+  brief: '<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V3h8v4M3 13h18m-9 0v2"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  edit: '<path d="M12 5H5v14h14v-7m-9 2 1-4 7-7 3 3-7 7z"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+}
+const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${iconPaths[name]}</svg>`
+
+function departmentTone(department) {
+  const index = ['运营部', '制片部', '后期部', '品牌传播部', '设计部'].indexOf(department)
+  return `people-tone-${index < 0 ? 5 + ([...department].reduce((sum, char) => sum + char.codePointAt(0), 0) % 2) : index}`
+}
+
+function titleParts(person) {
+  if (person.titleEnglish !== undefined) return [person.title, person.titleEnglish]
+  const title = person.title.trim()
+  const leadingEnglish = title.match(/^([A-Za-z][\x20-\x7e]*?)\s*(\p{Script=Han}.*)$/u)
+  const trailingEnglish = title.match(/^(.*\p{Script=Han})\s+([A-Za-z][\x20-\x7e]*)$/u)
+  if (leadingEnglish) return [leadingEnglish[2], leadingEnglish[1]]
+  if (trailingEnglish) return [trailingEnglish[1], trailingEnglish[2]]
+  return [title, '']
+}
+
+export function usePeople({ $, esc, render, renderOverlay, refresh, saveState, toast, nextTick, unassign }) {
+  let records = []
+  let search = ''
+  let department = ''
+  let editor = null
+  let trigger = null
+  const get = id => records.find(person => person.id === id)
+  const groupOf = person => person.department || '未分组'
+  const groups = () => [...new Set(records.map(groupOf))]
+  const option = (id, label, active) => `<option value="${esc(id)}" ${active === id ? 'selected' : ''}>${esc(label)}</option>`
+
+  function ownerOptions(task) {
+    task = task || {}
+    const active = get(task.ownerId) ? task.ownerId : task.owner ? 'legacy' : ''
+    return option('', '未分配', active) +
+      (active === 'legacy' ? option('legacy', task.owner + '（原记录）', active) : '') +
+      groups().map(group => `<optgroup label="${esc(group)}">${records.filter(person => groupOf(person) === group)
+        .map(person => option(person.id, [person.name, person.title, person.titleEnglish].filter(Boolean).join(' · '), active)).join('')}</optgroup>`).join('')
+  }
+
+  function page() {
+    const query = search.trim().toLowerCase()
+    const filtered = records.filter(person => (!department || groupOf(person) === department) &&
+      [person.name, person.title, person.titleEnglish, groupOf(person)].some(value => value?.toLowerCase().includes(query)))
+    const departments = groups()
+    const stats = [
+      ['users', '团队成员', records.length, '当前人员库'],
+      ['building', '组织部门', new Set(records.map(person => person.department).filter(Boolean)).size, '按部门统一管理'],
+      ['brief', '职位类型', new Set(records.map(person => titleParts(person)[0])).size, '当前职位分布'],
+    ]
+    const departmentButton = (name, label, count) =>
+      `<button type="button" class="people-group ${departmentTone(name)}" aria-pressed="${department === name}" data-action="people-filter" data-group="${esc(name)}">${name ? '<span class="people-dot"></span>' : icon('users')}<span>${esc(label)}</span><span class="people-count">${count}</span></button>`
+    const rows = filtered.map(person => {
+      const [title, english] = titleParts(person)
+      const group = groupOf(person)
+      return `<tr class="${departmentTone(group)}">
+        <td><div class="people-name"><span class="people-avatar" aria-hidden="true">${esc([...person.name][0] || '')}</span><strong>${esc(person.name)}</strong></div></td>
+        <td><span class="people-job">${esc(title)}</span>${english ? `<span class="people-english">${esc(english)}</span>` : ''}</td>
+        <td><span class="people-department"><span class="people-dot"></span>${esc(group)}</span></td>
+        <td><div class="people-actions">
+          <button type="button" class="people-icon-button" title="编辑" aria-label="编辑 ${esc(person.name)}" data-action="people-open" data-id="${esc(person.id)}">${icon('edit')}</button>
+          <button type="button" class="people-icon-button people-delete" title="删除" aria-label="删除 ${esc(person.name)}" data-action="people-delete" data-id="${esc(person.id)}">${icon('trash')}</button>
+        </div></td>
+      </tr>`
+    }).join('')
+    return `<section class="people-page">
+      <header class="people-header">
+        <div><div class="people-eyebrow">PEOPLE &amp; ORGANIZATION</div><h1>人员管理</h1><p>统一维护团队成员、职位和部门信息。</p></div>
+        <button type="button" class="people-primary" data-action="people-open">${icon('plus')}新增人员</button>
+      </header>
+      <div class="people-stats">${stats.map(([symbol, label, count, detail]) => `
+        <div class="people-stat"><div class="people-stat-icon">${icon(symbol)}</div><div><div class="people-stat-label">${label}</div><strong>${count}</strong><div class="people-stat-detail">${detail}</div></div></div>`).join('')}</div>
+      <section class="people-directory" aria-labelledby="peopleListTitle">
+        <div class="people-filters">
+          <div><h2 id="peopleListTitle">团队成员</h2><p>${esc(department || '全部部门')} · ${filtered.length} 位成员</p></div>
+          <label class="people-search">${icon('search')}<input type="text" role="searchbox" id="peopleSearch" value="${esc(search)}" placeholder="搜索姓名、职位或部门" aria-label="搜索人员"></label>
+        </div>
+        <nav class="people-tabs" aria-label="部门筛选">
+          ${departmentButton('', '全部成员', records.length)}
+          ${departments.map(group => departmentButton(group, group, records.filter(person => groupOf(person) === group).length)).join('')}
+        </nav>
+        <div class="people-table-scroll"><table class="people-table"><thead><tr><th scope="col">姓名</th><th scope="col">职位</th><th scope="col">所属部门</th><th scope="col">管理</th></tr></thead>
+          <tbody>${rows || '<tr><td class="people-empty" colspan="4">没有符合条件的成员</td></tr>'}</tbody>
+        </table></div>
+        <footer class="people-result">显示 ${filtered.length} / ${records.length} 位成员</footer>
+      </section>
+    </section>`
+  }
+
+  function modal() {
+    if (!editor) return ''
+    const person = get(editor.id)
+    const deleting = editor.mode === 'delete'
+    const [title, english] = person ? titleParts(person) : ['', '']
+    return `<div class="dialog-back people-dialog-back" data-action="people-close"><section class="dialog people-dialog" role="dialog" aria-modal="true" aria-labelledby="peopleDialogTitle" data-action="stop">
+      <div class="people-modal-head">
+        <div>${deleting ? '' : '<div class="people-eyebrow">MEMBER PROFILE</div>'}
+          <h2 id="peopleDialogTitle">${deleting ? '删除人员' : person ? '编辑人员' : '新增人员'}</h2>
+          <p>${deleting ? '已分配的任务会保留原负责人姓名。' : '维护成员基础资料'}</p>
+        </div>
+        <button type="button" class="people-icon-button" data-action="people-close" aria-label="关闭">${icon('close')}</button>
+      </div>
+      ${deleting ? `<div class="people-modal-body">确定删除「${esc(person.name)}」？</div>
+        <div class="people-modal-footer"><button type="button" id="peopleCancelDelete" class="people-secondary" data-action="people-close">取消</button><button type="button" class="people-primary people-confirm-delete" data-action="people-confirm-delete">确认删除</button></div>`
+      : `<form id="peopleForm">
+        <div class="people-modal-body">
+          <label class="field">姓名<input id="peopleName" type="text" required maxlength="80" placeholder="请输入姓名" value="${esc(person?.name || '')}"></label>
+          <label class="field">职位（中文）<input id="peopleTitle" type="text" required maxlength="200" placeholder="例如：视频剪辑师" value="${esc(title)}"></label>
+          <label class="field">职位（英文，可选）<input id="peopleEnglish" type="text" maxlength="160" placeholder="例如：Video Editor" value="${esc(english)}"></label>
+          <label class="field">所属部门<input id="peopleGroup" type="text" maxlength="100" list="peopleGroups" placeholder="选择或输入部门" value="${esc(person?.department || '')}"></label>
+          <datalist id="peopleGroups">${groups().filter(group => group !== '未分组').map(group => option(group, group)).join('')}</datalist>
+        </div>
+        <div class="people-modal-footer"><button type="button" class="people-secondary" data-action="people-close">取消</button><button type="submit" class="people-primary">保存人员</button></div>
+      </form>`}
+    </section></div>`
+  }
+
+  function updatePage(focus) {
+    const scrollLeft = $('.people-tabs')?.scrollLeft || 0
+    refresh(page())
+    nextTick(() => {
+      const tabs = $('.people-tabs')
+      if (tabs) tabs.scrollLeft = scrollLeft
+      focus?.(tabs)
+    })
+  }
+
+  function closeEditor(restoreFocus = true) {
+    editor = null
+    renderOverlay()
+    if (restoreFocus) nextTick(() => trigger?.focus())
+  }
+
+  function action(name, element) {
+    if (name === 'people-filter') {
+      department = element.dataset.group || ''
+      updatePage(tabs => tabs?.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true}))
+    } else if (name === 'people-open' || name === 'people-delete') {
+      const id = element.dataset.id || ''
+      if (id && !get(id)) return
+      const deleting = name === 'people-delete'
+      trigger = element
+      editor = { id, mode: deleting ? 'delete' : 'edit' }
+      renderOverlay()
+      nextTick(() => $(deleting ? '#peopleCancelDelete' : '#peopleName')?.focus())
+    } else if (name === 'people-close') {
+      closeEditor()
+    } else if (name === 'people-confirm-delete') {
+      const person = get(editor?.id)
+      if (!person) return
+      unassign(person)
+      records = records.filter(item => item.id !== person.id)
+      if (department && !groups().includes(department)) department = ''
+      closeEditor(false)
+      saveState()
+      render()
+      nextTick(() => $('.people-header button')?.focus())
+      toast('人员已删除')
+    }
+  }
+
+  function submit(event) {
+    if (event.target.id !== 'peopleForm' || !editor) return
+    event.preventDefault()
+    const person = {
+      id: editor.id || crypto.randomUUID(),
+      name: $('#peopleName').value.trim(),
+      title: $('#peopleTitle').value.trim(),
+      titleEnglish: $('#peopleEnglish').value.trim(),
+      department: $('#peopleGroup').value.trim(),
+    }
+    if (!person.name || !person.title) {
+      toast('请填写姓名和职位')
+      return
+    }
+    const existing = get(person.id)
+    if (existing) {
+      const [title, english] = titleParts(existing)
+      if (existing.titleEnglish === undefined && person.title === title && person.titleEnglish === english) {
+        person.title = existing.title
+        delete person.titleEnglish
+      }
+      Object.assign(existing, person)
+    } else records.push(person)
+    if (department && !groups().includes(department)) department = ''
+    closeEditor(false)
+    saveState()
+    render()
+    nextTick(() => {
+      const buttons = [...document.querySelectorAll('.people-table [data-action="people-open"]')]
+      const target = existing && buttons.find(button => button.dataset.id === person.id)
+      const focusTarget = target || $('.people-header button')
+      focusTarget?.focus({ preventScroll: true })
+    })
+    toast('人员资料已更新')
+  }
+
+  function input(event) {
+    if (event.target.id !== 'peopleSearch' || event.isComposing) return
+    search = event.target.value
+    const { selectionStart, selectionEnd } = event.target
+    updatePage(() => {
+      const field = $('#peopleSearch')
+      field?.focus({preventScroll:true})
+      field?.setSelectionRange(selectionStart, selectionEnd)
+    })
+  }
+
+  function keydown(event) {
+    if (!editor) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      closeEditor()
+    } else if (event.key === 'Tab') {
+      const controls = [...$('.people-dialog').querySelectorAll('button, input')]
+      const first = controls[0], last = controls.at(-1)
+      if (event.shiftKey && event.target === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && event.target === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+  }
+
+  return { page, modal, action, input, submit, keydown, get, ownerOptions, all:()=>records, load:items=>{records=items||[]} }
+}

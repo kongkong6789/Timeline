@@ -1,3 +1,7 @@
+import { projectTaskStatus, savedTaskStatus, taskStatusDate, taskStatuses } from './task-status.js'
+import { iso, date, addDays, diff, isWorkday } from './schedule-dates.js'
+import { usePeople } from './people.js'
+import { useTotalTimeline } from './total-timeline.js'
 import { nextTick, reactive } from 'vue'
 import DOMPurify from 'dompurify'
 import { loadWorkspace, queueSave, flush } from './workspace.js'
@@ -25,10 +29,6 @@ const roles = [
  {id:"client",name:"客户 / 品牌审核",desc:"客户反馈、内容确认与最终审批",color:"#78716c",external:true}
 ];
 const projectColors=["#0f766e","#2563eb","#c2410c","#7c3aed","#b7791f","#0e7490","#be185d","#4d7c0f"];
-const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
-const date = s => {const [y,m,d]=String(s).split("-").map(Number);return new Date(y,m-1,d,12);};
-const addDays=(s,n)=>{const d=date(s);d.setDate(d.getDate()+n);return iso(d);};
-const diff=(a,b)=>Math.round((date(b)-date(a))/86400000);
 const fmt=s=>{if(!s)return "—";const d=date(s);return `${d.getMonth()+1}月${d.getDate()}日`;};
 const weekday=s=>["日","一","二","三","四","五","六"][date(s).getDay()];
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -45,7 +45,6 @@ function phaseLegend(projects){
  }
  return [...unique.values()];
 }
-const isWorkday=(s,holidays=[])=>{const d=date(s);return d.getDay()!==0&&d.getDay()!==6&&!holidays.includes(s);};
 function nextWorkday(s,holidays=[]){let d=s,guard=0;while(!isWorkday(d,holidays)&&guard++<40)d=addDays(d,1);return d;}
 function addWorkdays(s,offset,holidays=[]){let d=s,left=Math.max(0,offset),guard=0;while(left>0&&guard++<1000){d=addDays(d,1);if(isWorkday(d,holidays))left--;}return d;}
 function task(id,name,phase,role,start,duration,deps=[],deliverables=[],note="",headcount=1){
@@ -142,10 +141,12 @@ function makeDefaultPermissions(){
  };
 }
 
-const state={page:"calendar",projects:makeDemoProjects(),activeProjectId:"all",calendarMonth:"2026-12",calendarViewMode:"month",calendarFocusDate:"2026-12-07",rangeStart:"2026-12-08",rangeEnd:"2027-01-29",selectedTask:null,settingsProjectId:"PRJ-001",projectSearch:"",permissions:makeDefaultPermissions(),selectedPermissionRole:"admin",showMemberForm:false,permissionsDirty:false};
+const state={page:"calendar",projects:makeDemoProjects(),activeProjectId:"all",calendarMonth:"2026-12",calendarViewMode:"month",calendarFocusDate:"2026-12-07",rangeStart:"2026-12-08",rangeEnd:"2027-01-29",selectedTask:null,settingsProjectId:"PRJ-001",projectSearch:"",permissions:makeDefaultPermissions()};
+const people=usePeople({$,esc,render,renderOverlay,saveState,toast,nextTick,refresh:html=>{view.content=clean(html);},unassign:person=>total.unassignPerson(person)});
+const total=useTotalTimeline({people,$,esc,iso,addDays,diff,toast,render,renderOverlay,saveState,nextTick,state,refresh:html=>{view.content=clean(html);}});
 function getProject(id){return state.projects.find(p=>p.id===id)||null;}
 function visibleProjects(){return state.activeProjectId==="all"?state.projects:state.projects.filter(p=>p.id===state.activeProjectId);}
-function visibleTasks(){return visibleProjects().flatMap(p=>p.tasks.map(t=>({...t,projectId:p.id,projectName:p.name,projectColor:p.color})));}
+function visibleTasks(projects=visibleProjects()){return projects.flatMap(p=>p.tasks.map(t=>({...t,projectId:p.id,projectName:p.name,projectColor:p.color})));}
 function recalcProject(p){
  const map=new Map(p.tasks.map(t=>[t.id,t])),done=new Set(),busy=new Set();
  function place(t){
@@ -170,20 +171,20 @@ function projectMetrics(p){
  const totalDays=tasks.reduce((n,t)=>n+t.personDays,0);
  return {tasks:tasks.length,end,personDays:Math.round(totalDays*10)/10,overdue:!!(end&&p.deadline&&end>p.deadline)};
 }
-const view = reactive({page:"calendar", projects:[], scope:"all", title:"", subtitle:"", content:"", overlay:"", message:"", sync:"正在加载排期…", ready:false});
+const view = reactive({page:"calendar", projects:[], scope:"all", productionProjectId:"", productionProjects:[], content:"", overlay:"", message:"", sync:"正在加载排期…", ready:false});
 let toastTimer;
 function toast(message){
  view.message=message;
  clearTimeout(toastTimer);
  toastTimer=setTimeout(()=>{view.message="";},2300);
 }
-function saveState(){
+function saveState(files){
  const {projects, permissions, activeProjectId, calendarMonth, calendarViewMode, rangeStart, rangeEnd, calendarFocusDate, page, settingsProjectId}=state;
  try{localStorage.setItem("timeline-ui",JSON.stringify({activeProjectId,calendarMonth,calendarViewMode,rangeStart,rangeEnd,calendarFocusDate,page,settingsProjectId}));}catch{}
- queueSave({projects,permissions});
+ queueSave({projects,permissions,totalTimeline:total.getProjects(),people:people.all()},files);
 }
 async function loadState(){
- const {projects,permissions}=await loadWorkspace(message=>{view.sync=message;});
+ const {projects,permissions,totalTimeline,people:members}=await loadWorkspace(message=>{view.sync=message;});
  try{
   const preferences=JSON.parse(localStorage.getItem("timeline-ui")||"{}");
   for(const key of ["activeProjectId","calendarMonth","calendarViewMode","rangeStart","rangeEnd","calendarFocusDate","page","settingsProjectId"]){
@@ -191,10 +192,20 @@ async function loadState(){
   }
  }catch{}
  if(state.page==="resources")state.page="calendar";
+ const params = new URLSearchParams(window.location.search);
+ const requestedTotal = params.get("total");
+ const totalItems = totalTimeline || [];
+ const linkedTotal = requestedTotal
+  ? (requestedTotal === "latest" ? totalItems[totalItems.length - 1] : totalItems.find(item => item.id === requestedTotal))
+  : null;
+ total.load(totalTimeline, linkedTotal?.id);
+ people.load(members);
  state.projects=projects;state.permissions=permissions;
- const requestedProject = new URLSearchParams(window.location.search).get("project");
+ view.permissionsConfiguration=permissions;
+ const requestedProject = params.get("project");
  const linkedProject = requestedProject ? getProject(requestedProject) : null;
  if(linkedProject)focusProjectTimeline(linkedProject);
+ else if(linkedTotal && params.get("page") === "production"){ state.page = "production"; }
 
  if(!getProject(state.activeProjectId))state.activeProjectId="all";
  if(!getProject(state.settingsProjectId))state.settingsProjectId=projects[0]?.id||"";
@@ -233,21 +244,24 @@ function render(){
  view.page=state.page;
  view.projects=state.projects.map(({id,name})=>({id,name}));
  view.scope=state.activeProjectId;
- view.title=state.page==="permissions"?"权限管理":state.activeProjectId==="all"?"全部项目 TIMELINE":getProject(state.activeProjectId)?.name||"项目 TIMELINE";
- view.subtitle=state.page==="permissions"?"成员、角色与功能访问控制":state.activeProjectId==="all"?state.projects.length+" 个项目 · 统一查看项目进度与任务节点":(getProject(state.activeProjectId)?.client||"")+" · "+(getProject(state.activeProjectId)?.type||"项目排期");
- const pages={calendar:pageCalendar,projects:pageProjects,tasks:pageTasks,permissions:pagePermissions,settings:pageSettings};
- view.content=clean((pages[state.page]||pageCalendar)());
+ view.productionProjectId=state.page==="production"?total.current()?.id||"":"";
+ view.productionProjects=view.productionProjectId?total.getProjects().map(({id,name})=>({id,name})):[];
+ const pages={people:people.page,production:total.page,calendar:pageCalendar,projects:pageProjects};
+ const settingsProject=state.page==="settings"&&(getProject(state.settingsProjectId)||state.projects[0]);
+ view.settingsProject=settingsProject?{...settingsProject}:null;
+ view.deliveryProjects=state.page==="tasks"?deliveryProjects():[];
+ view.content=["settings","tasks","permissions"].includes(state.page)?"":clean((pages[state.page]||pageCalendar)());
  renderOverlay();
 }
 function pageTitle(title,sub,actions=""){
  return `<div class="page-head"><div><div class="eyebrow">MULTI-PROJECT TIMELINE</div><h1>${title}</h1><p class="lede">${sub}</p></div><div class="toolbar no-print">${actions}</div></div>`;
 }
-function pageCalendar(){
- const projects=visibleProjects(),tasks=visibleTasks();
+function pageCalendar(selectedProject=null){
+ const projects=selectedProject?[selectedProject]:visibleProjects(),tasks=visibleTasks(projects);
  const month=state.calendarMonth||"2026-12";
  const [yy,mm]=month.split("-").map(Number),year=yy,mon=mm-1;
- const project=getProject(state.activeProjectId);
- const mode=state.calendarViewMode==="project"&&!project?"month":state.calendarViewMode||"month";
+ const project=selectedProject||getProject(state.activeProjectId);
+ const mode=selectedProject?"project":state.calendarViewMode==="project"&&!project?"month":state.calendarViewMode||"month";
  const focus=state.calendarFocusDate||`${month}-01`;
  const monthStart=`${year}-${String(mm).padStart(2,"0")}-01`;
  const monthEnd=iso(new Date(year,mon+1,0,12));
@@ -315,7 +329,7 @@ function pageCalendar(){
   </div>
   ${rangeControls}
   <div class="calendar-scroll calendar-reference-scroll">
-   <div class="calendar-grid calendar-reference-grid ${state.activeProjectId==="all"?"all-projects-calendar":"single-project-calendar"}">${calendarMarkup}</div>
+   <div class="calendar-grid calendar-reference-grid ${project?"single-project-calendar":"all-projects-calendar"}">${calendarMarkup}</div>
   </div>
   <div class="calendar-footer">
    <div class="legend phase-legend">${phaseLegend(projects).map(ph=>`<span><i style="background:${ph.color}"></i>${esc(ph.name)}</span>`).join("")}</div>
@@ -333,11 +347,10 @@ function stageTextColor(color){
  const channels=color.slice(1).match(/../g);
  return "#"+channels.map(channel=>Math.round(parseInt(channel,16)*0.68).toString(16).padStart(2,"0")).join("");
 }
-function renderCalendarTaskBar(seg){
+function renderCalendarTaskBar(seg,multi=state.activeProjectId==="all"){
  const t=seg.t,p=getProject(t.projectId),phase=phaseBy(t.phase,p),color=phase.color;
- const multi=state.activeProjectId==="all";
  const label=multi?`${p?.name||"项目"} · ${phase.name}`:"";
- return `<button type="button" class="calendar-event ${multi?"multi-project-event":"single-project-event"}" data-action="open-task" data-project="${esc(t.projectId)}" data-id="${esc(t.id)}" style="grid-column:${seg.startCol}/${seg.endCol};grid-row:${seg.lane+1};--project-color:${color};--event-bg:${color}20;--event-text:${stageTextColor(color)}" title="${esc(p?.name||"项目")} · ${esc(phase.name)} · ${esc(t.name)}">${multi?`<span class="event-project">${esc(label)}</span>`:""}<span class="event-name">${esc(t.name)}</span></button>`;
+ return `<button type="button" class="calendar-event ${multi?"multi-project-event":"single-project-event"}" data-action="open-task" data-project="${esc(t.projectId)}" data-id="${esc(t.id)}" style="grid-column:${seg.startCol}/${seg.endCol};grid-row:${seg.lane+1};--project-color:${color};--event-bg:${color}20;--event-text:${stageTextColor(color)}" title="${esc(p?.name||"项目")} · ${esc(phase.name)} · ${esc(t.name)} · ${esc(projectTaskStatus(t))}">${multi?`<span class="event-project">${esc(label)}</span>`:""}<span class="event-name">${esc(t.name)}</span></button>`;
 }
 function renderCalendarRange(start,end,tasks,completeProject=false){
  const total=diff(start,end)+1;
@@ -383,7 +396,7 @@ function renderCalendarRange(start,end,tasks,completeProject=false){
   segs.forEach(seg=>{let lane=laneEnds.findIndex(e=>e<=seg.startCol);if(lane<0){lane=laneEnds.length;laneEnds.push(seg.endCol);}else laneEnds[lane]=seg.endCol;seg.lane=lane;});
   const laneCount=Math.max(1,laneEnds.length);
   html+=`<div class="event-lanes" style="grid-template-rows:repeat(${laneCount},var(--calendar-event-row))">`;
-  segs.forEach(seg=>{html+=renderCalendarTaskBar(seg);});
+  segs.forEach(seg=>{html+=renderCalendarTaskBar(seg,!completeProject&&state.activeProjectId==="all");});
   html+='</div></div>';
  }
  return html;
@@ -459,7 +472,7 @@ function pageProjects(){
  return `<div class="portfolio-page">`+pageTitle("项目列表","集中管理所有项目，快速查看项目进度、交付日期与 TIMELINE排期。",`<button class="btn" data-action="new-project">＋ 新建项目</button>`)+
  `<div class="stats portfolio-stats">${totals.map(x=>`<div class="stat portfolio-stat" style="--accent:${x.color}"><div><span>${x.name}</span><strong>${x.value}</strong><small>${x.desc}</small></div><i class="portfolio-stat-icon">${projectCardIcon(x.icon)}</i></div>`).join("")}</div>
  <section class="panel portfolio-panel"><div class="portfolio-header"><div><div class="portfolio-title"><h2>全部项目</h2><span class="portfolio-count">${list.length} / ${state.projects.length}</span></div><p>选择项目进入单项目 TIMELINE，查看和维护具体排期。</p></div><div class="portfolio-filters"><label class="portfolio-search">${projectCardIcon('search')}<input id="projectSearch" type="text" aria-label="搜索项目" placeholder="搜索项目 / 品牌 / 类型" value="${esc(state.projectSearch)}"></label><select id="projectStatusFilter" aria-label="按项目状态筛选">${[["all","全部状态"],["进行中","进行中"],["待启动","待启动"],["已完成","已完成"]].map(([v,n])=>`<option value="${v}" ${v===status?"selected":""}>${n}</option>`).join("")}</select></div></div>
- <div class="project-grid portfolio-grid">${list.map(p=>{const m=projectMetrics(p),done=p.tasks.filter(t=>t.status==="done").length,pct=Math.min(100,Math.round(done/Math.max(1,p.tasks.length)*100));const color=/^#[0-9a-fA-F]{6}$/.test(p.color||"")?p.color:"#0f766e";const icon=/平面|拍摄|摄影/.test(p.type)?"camera":/设计|电商/.test(p.type)?"design":/视频|影视/.test(p.type)?"video":"folder";return `<article class="project-card portfolio-card" style="--accent:${color}">
+ <div class="project-grid portfolio-grid">${list.map(p=>{const m=projectMetrics(p),done=p.tasks.filter(t=>projectTaskStatus(t)==="已完成").length,pct=Math.min(100,Math.round(done/Math.max(1,p.tasks.length)*100));const color=/^#[0-9a-fA-F]{6}$/.test(p.color||"")?p.color:"#0f766e";const icon=/平面|拍摄|摄影/.test(p.type)?"camera":/设计|电商/.test(p.type)?"design":/视频|影视/.test(p.type)?"video":"folder";return `<article class="project-card portfolio-card" style="--accent:${color}">
   <div class="portfolio-card-top"><span class="portfolio-project-icon">${projectCardIcon(icon)}</span><span class="portfolio-status ${p.status==="进行中"?"is-active":p.status==="待启动"?"is-pending":p.status==="已完成"?"is-done":"is-other"}"><i></i>${esc(p.status)}</span></div>
   <div class="portfolio-identity"><h3 title="${esc(p.name)}">${esc(p.name)}</h3><p title="${esc(p.client)} · ${esc(p.type)}">${esc(p.client)} <span>·</span> ${esc(p.type)}</p></div>
   <div class="portfolio-metrics"><div><span>任务数量</span><strong>${p.tasks.length}<small> 个</small></strong></div><div><span>预计投入</span><strong>${m.personDays.toFixed(1)}<small> 人天</small></strong></div></div>
@@ -468,76 +481,45 @@ function pageProjects(){
   <div class="portfolio-card-actions"><button class="portfolio-open" data-action="select-project" data-id="${esc(p.id)}">${projectCardIcon('calendar')}查看 TIMELINE${projectCardIcon('arrow')}</button><button class="portfolio-settings" data-action="settings-project" data-id="${esc(p.id)}">${projectCardIcon('settings')}<span>设置</span></button></div>
  </article>`;}).join("")||'<div class="empty portfolio-empty">没有匹配的项目，请调整搜索词或状态筛选。</div>'}</div></section></div>`;
 }
-function pageTasks(){
- const tasks=visibleTasks();
- const rows=tasks.map(t=>{const p=getProject(t.projectId),ph=phaseBy(t.phase,p),r=roleBy(t.role);return `<tr><td><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${p?.color};margin-right:5px"></i>${esc(p?.name||"")}</td><td><span class="badge" style="background:${ph.color}18;color:${ph.color}">${esc(ph.name)}</span></td><td><button class="task-name-btn" data-action="open-task" data-project="${t.projectId}" data-id="${t.id}">${esc(t.name)}</button></td><td>${r.name}${r.external?' <span class="badge amber">外部</span>':''}</td><td>${fmt(t.start)} – ${fmt(t.end)}</td><td>${t.duration} 天</td><td>${t.headcount} 人</td><td>${t.personDays.toFixed(1)}</td><td>${(t.deps||[]).map(id=>{const d=getProject(t.projectId)?.tasks.find(x=>x.id===id);return d?esc(d.name):""}).filter(Boolean).join("、")||"—"}</td><td><button class="btn-line" data-action="open-task" data-project="${t.projectId}" data-id="${t.id}">编辑</button></td></tr>`;}).join("");
- return pageTitle("任务与交付物",state.activeProjectId==="all"?"跨项目查看任务明细；点击任务可以编辑具体排期。":"查看当前项目的任务、责任职能、工期和前置依赖。",`<button class="btn" data-action="add-task">＋ 添加任务</button>`)+
- `<section class="panel"><div class="panel-head"><div><h2>${state.activeProjectId==="all"?"全部项目任务":"当前项目任务"}</h2><p>共 ${tasks.length} 个任务。顶部项目范围可以筛选单个项目。</p></div></div><div class="table-wrap"><table><thead><tr><th>所属项目</th><th>阶段</th><th>任务名称</th><th>责任职能</th><th>计划日期</th><th>工期</th><th>人数</th><th>人天</th><th>前置任务</th><th>操作</th></tr></thead><tbody>${rows||'<tr><td colspan="10" class="muted">当前范围没有任务。</td></tr>'}</tbody></table></div></section>`;
+function deliveryProjects(){
+ return visibleProjects().map(project=>{
+  const names=new Map(project.tasks.map(task=>[task.id,task.name]));
+  return {...project,tasks:project.tasks.map((task,index)=>{
+   const phase=phaseBy(task.phase,project);
+   return {...task,order:index+1,
+    status:projectTaskStatus(task),phase:{...phase,key:JSON.stringify([phase.name,phase.color]),textColor:stageTextColor(phase.color)},
+    role:roleBy(task.role),
+    dependencies:(task.deps||[]).map(id=>names.get(id)||id),
+    deliverables:task.deliverables||[],
+   };
+  })};
+ });
 }
-function pagePermissions(){
- const cfg=state.permissions||makeDefaultPermissions();
- const selected=cfg.roles.find(r=>r.id===state.selectedPermissionRole)||cfg.roles[0];
- const roles=cfg.roles;
- const roleTabs=roles.map(r=>`<button class="role-tab ${r.id===selected.id?"active":""}" data-action="select-permission-role" data-id="${r.id}"><strong>${esc(r.name)}</strong><small>${esc(r.description)}</small></button>`).join("");
- const matrixRows=permissionModules.map(m=>`<tr><td class="permission-module"><strong>${esc(m.name)}</strong><small>${esc(m.desc)}</small></td>${permissionActions.map(a=>`<td><label class="permission-toggle" title="${esc(m.name)} - ${esc(a.name)}"><input type="checkbox" data-permission-module="${m.id}" data-permission-action="${a.id}" ${((selected.permissions||{})[m.id]||[]).includes(a.id)?"checked":""}><span></span></label></td>`).join("")}</tr>`).join("");
- const userRows=cfg.users.map(u=>`<tr><td><strong>${esc(u.name)}</strong><small class="muted">${esc(u.id)}</small></td><td>${esc(u.department||"未设置")}</td><td><select data-user-role="${u.id}" class="user-role-select">${roles.map(r=>`<option value="${r.id}" ${u.roleId===r.id?"selected":""}>${esc(r.name)}</option>`).join("")}</select></td><td><span class="badge ${u.status==="启用"?"teal":""}">${esc(u.status)}</span></td></tr>`).join("");
- return pageTitle("权限管理","管理系统成员、角色和模块访问权限。可按角色配置查看、新建、编辑、删除、导出及管理权限。",`<button class="btn-line" data-action="reset-permissions">恢复默认权限</button><button class="btn" data-action="save-permissions">保存权限设置</button>`)+
- `<div class="permission-notice"><strong>权限配置说明</strong><span>当前工作区使用共享访问。角色和成员分配会保存到数据库。</span></div>
- <div class="stats permission-stats">
-  <div class="stat"><span>系统角色</span><strong>${roles.length}</strong><small>可配置角色权限</small></div>
-  <div class="stat"><span>成员账号</span><strong>${cfg.users.length}</strong><small>演示成员记录</small></div>
-  <div class="stat"><span>功能模块</span><strong>${permissionModules.length}</strong><small>覆盖 Timeline 主要页面</small></div>
-  <div class="stat"><span>权限操作</span><strong>${permissionActions.length}</strong><small>查看至管理</small></div>
- </div>
- <section class="panel">
-  <div class="panel-head"><div><h2>角色权限配置</h2><p>选择角色后，在权限矩阵中勾选该角色可执行的操作。</p></div><span class="badge ${state.permissionsDirty?"gold":"teal"}">${state.permissionsDirty?"有未保存修改":"数据库配置"}</span></div>
-  <div class="role-tabs">${roleTabs}</div>
-  <div class="selected-role-desc"><strong>${esc(selected.name)}</strong><span>${esc(selected.description)}</span></div>
-  <div class="table-wrap permission-table-wrap"><table class="permission-table"><thead><tr><th>功能模块</th>${permissionActions.map(a=>`<th>${a.name}</th>`).join("")}</tr></thead><tbody>${matrixRows}</tbody></table></div>
-  <div class="toolbar" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-action="save-permissions">保存权限设置</button></div>
- </section>
- <section class="panel">
-  <div class="panel-head"><div><h2>成员与角色分配</h2><p>为成员分配角色，成员将继承对应角色的权限。</p></div><button class="btn-line" data-action="toggle-member-form">${state.showMemberForm?"收起":"＋ 添加成员"}</button></div>
-  ${state.showMemberForm?`<div class="member-add-form">
-   <label class="field">成员名称<input id="newMemberName" type="text" placeholder="输入成员姓名或账号"></label>
-   <label class="field">所属部门<input id="newMemberDepartment" type="text" placeholder="例如：内容制作"></label>
-   <label class="field">分配角色<select id="newMemberRole">${roles.map(r=>`<option value="${r.id}">${esc(r.name)}</option>`).join("")}</select></label>
-   <button class="btn" data-action="add-member">确认添加</button>
-  </div>`:""}
-  <div class="table-wrap"><table><thead><tr><th>成员</th><th>部门</th><th>角色</th><th>状态</th></tr></thead><tbody>${userRows||'<tr><td colspan="4" class="muted">暂无成员，请添加成员。</td></tr>'}</tbody></table></div>
- </section>
- <section class="panel">
-  <h2>角色权限建议</h2>
-  <div class="permission-guidance">
-   <div><strong>系统管理员</strong><p>负责系统配置、权限分配、项目与成员管理。</p></div>
-   <div><strong>项目负责人</strong><p>负责项目创建、排期调整、任务分配和项目日常维护。</p></div>
-   <div><strong>项目成员</strong><p>查看项目安排，维护自己参与的任务与交付信息。</p></div>
-   <div><strong>只读访客</strong><p>仅查看获授权的 TIMELINE、项目和任务信息。</p></div>
-  </div>
- </section>`;
+async function savePermissions(configuration){
+ if(view.permissionsSaving)return;
+ const previous=state.permissions;
+ state.permissions=configuration;
+ view.permissionsSaving=true;
+ try{
+  saveState();
+  await flush();
+  view.permissionsConfiguration=configuration;
+  toast("权限设置已保存");
+ }catch{
+  state.permissions=previous;
+  toast("权限设置保存失败，请重试");
+ }finally{
+  view.permissionsSaving=false;
+ }
 }
 
-function pageSettings(){
- let p=getProject(state.settingsProjectId)||state.projects[0];
- if(!p)return pageTitle("项目设置","暂无项目。",`<button class="btn" data-action="new-project">新建项目</button>`);
- return pageTitle("项目设置","维护单个项目的基本信息、计划日期和非工作日。请先选择要设置的项目。",`<button class="btn-line" data-action="select-project" data-id="${p.id}">查看该项目 TIMELINE</button>`)+
- `<section class="panel"><div class="panel-head"><div><h2>选择项目</h2><p>项目设置相互独立，不会修改其他项目。</p></div></div>
- <label class="field" style="max-width:420px">当前设置项目<select id="settingsProjectSelect">${state.projects.map(x=>`<option value="${x.id}" ${x.id===p.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>
- <div class="grid-3" style="margin-top:14px">
-  <label class="field">项目名称<input id="settingName" type="text" value="${esc(p.name)}"></label>
-  <label class="field">客户 / 品牌<input id="settingClient" type="text" value="${esc(p.client)}"></label>
-  <label class="field">项目类型<input id="settingType" type="text" value="${esc(p.type)}"></label>
-  <label class="field">项目状态<select id="settingStatus"><option ${p.status==="待启动"?"selected":""}>待启动</option><option ${p.status==="进行中"?"selected":""}>进行中</option><option ${p.status==="已完成"?"selected":""}>已完成</option></select></label>
-  <label class="field">项目启动日<input id="settingStart" type="date" value="${p.startDate}"></label>
-  <label class="field">目标交付日<input id="settingDeadline" type="date" value="${p.deadline}"></label>
- </div><div class="toolbar" style="margin-top:12px"><button class="btn" data-action="save-settings" data-id="${p.id}">保存项目设置</button><button class="btn-danger" data-action="delete-project" data-id="${p.id}">删除项目</button></div></section>
- <section class="panel"><h2>非工作日</h2><p class="lede">周六、周日默认不排工期；以下日期作为该项目假期跳过。</p>
- <div>${(p.holidays||[]).map((d,i)=>`<div class="toolbar" style="margin:7px 0"><input type="date" value="${d}" data-holiday-project="${p.id}" data-holiday-index="${i}" style="max-width:180px"><button class="btn-danger" data-action="remove-holiday" data-id="${p.id}" data-index="${i}">移除</button></div>`).join("")||'<p class="small muted">暂未设置额外假期。</p>'}</div>
- <button class="btn-line" data-action="add-holiday" data-id="${p.id}">＋ 添加假期</button></section>
- <section class="panel"><h2>数据与接口</h2><p class="lede">项目、任务和权限配置通过 Django API 保存到数据库。</p>${p.sourceFiles?.length ? `<p class="small muted">排期资料：${p.sourceFiles.map(esc).join("、")}</p>` : ""}<div class="toolbar"><button class="btn-line" data-action="export">导出 TIMELINE Excel</button><button class="btn-line" data-action="reset-demo">恢复演示数据</button></div></section>`;
+function renderOverlay(){
+ view.overlay=clean(overlayHtml());
+ if(state.selectedTask)nextTick(()=>{updateTaskDependencies();updateDeliveryAttachments();});
 }
-function renderOverlay(){view.overlay=clean(overlayHtml());if(state.selectedTask)nextTick(updateTaskDependencies);}
 function overlayHtml(){
+ if(state.page==="people")return people.modal();
+ if(state.page==="production")return total.modal();
 
  if(state.modal==="project"){
   return `<div class="dialog-back" data-action="close-modal"><div class="dialog" data-action="stop">
@@ -554,14 +536,15 @@ function overlayHtml(){
   return;
  }
  if(!state.selectedTask){return "";}
- const p=getProject(state.selectedTask.projectId),t=p?.tasks.find(x=>x.id===state.selectedTask.taskId);
+ const p=getProject(state.selectedTask.projectId),t=state.selectedTask.draft||p?.tasks.find(x=>x.id===state.selectedTask.taskId);
  if(!p||!t){state.selectedTask=null;return "";}
  return taskDetail(p,t);
 }
 function taskDetail(p,t){
  const selected=new Set(t.deps||[]);
  const taskIndex=p.tasks.indexOf(t);
- const options=p.tasks.filter((task,index)=>task!==t&&(index<taskIndex||selected.has(task.id)));
+ const creating=taskIndex===-1;
+ const options=p.tasks.filter((task,index)=>task!==t&&(creating||index<taskIndex||selected.has(task.id)));
  const deps=options.map(task=>`<label class="task-dep-option"><input type="checkbox" value="${esc(task.id)}" ${selected.has(task.id)?"checked":""}><span>${esc(task.name)}</span></label>`).join("");
  const projectId=esc(p.id),taskId=esc(t.id);
  const taskIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H6a1 1 0 0 0-1 1v14h14V6a1 1 0 0 0-1-1h-3"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m8 13 2 2 5-5"/></svg>';
@@ -588,6 +571,7 @@ function taskDetail(p,t){
     <section class="task-detail-section">
      <h3>${taskIcon} 基本信息</h3>
      <div class="form-grid">
+      ${creating?`<label class="field task-wide">所属项目<select id="deliveryTaskProject">${state.projects.map(project=>`<option value="${esc(project.id)}" ${project.id===p.id?"selected":""}>${esc(project.name)}</option>`).join("")}</select></label>`:""}
       <label class="field task-wide">任务名称<input id="editTaskName" type="text" value="${esc(t.name)}"></label>
       <label class="field">制作阶段<select id="editTaskPhase">${projectPhases(p).map(x=>`<option value="${esc(x.id)}" ${t.phase===x.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>
       <label class="field">责任职能<select id="editTaskRole">${roles.map(x=>`<option value="${x.id}" ${t.role===x.id?"selected":""}>${x.name}${x.external?"（外部）":""}</option>`).join("")}</select></label>
@@ -616,12 +600,14 @@ function taskDetail(p,t){
     <section class="task-detail-section">
      <h3>交付与说明</h3>
      <label class="field">交付物（每行一项）<textarea id="editTaskDeliverables" rows="3">${esc((t.deliverables||[]).join("\n"))}</textarea></label>
+     <div id="editTaskAttachments" class="task-attachment-list" aria-label="交付附件"></div>
+     <label class="field">任务状态<select id="editTaskStatus" data-initial-status="${esc(projectTaskStatus(t))}">${taskStatuses.map(status=>`<option ${projectTaskStatus(t)===status?"selected":""}>${status}</option>`).join("")}</select></label>
      <label class="field">任务说明<textarea id="editTaskNote" rows="3">${esc(t.note||"")}</textarea></label>
     </section>
    </div>
    <footer class="drawer-actions task-detail-footer">
-    <button type="button" class="task-delete" data-action="delete-task" data-project="${projectId}" data-id="${taskId}">删除任务</button>
-    <div class="task-footer-buttons"><button type="button" class="btn-line" data-action="close-drawer">取消</button><button type="button" class="btn" data-action="save-task" data-project="${projectId}" data-id="${taskId}">保存修改</button></div>
+    ${creating?"<span></span>":`<button type="button" class="task-delete" data-action="delete-task" data-project="${projectId}" data-id="${taskId}">删除任务</button>`}
+    <div class="task-footer-buttons"><button type="button" class="btn-line" data-action="close-drawer">取消</button><button type="button" class="btn" data-action="save-task" data-project="${projectId}" data-id="${taskId}">${creating?"保存任务":"保存修改"}</button></div>
    </footer>
   </section></div>`;
 }
@@ -659,8 +645,9 @@ function updateTaskDependencies(){
  $("#taskDepEmpty").hidden=visible>0;
 }
 
-function openTask(projectId,taskId){state.selectedTask={projectId,taskId};renderOverlay();}
+function openTask(projectId,taskId){clearDeliveryDraft();state.selectedTask={projectId,taskId};renderOverlay();}
 function addTask(startDate=state.calendarFocusDate||`${state.calendarMonth}-01`){
+ clearDeliveryDraft();
  if(state.activeProjectId==="all"){toast("请先在顶部选择一个具体项目，再添加任务");return;}
  const p=getProject(state.activeProjectId);
  if(!p){toast("请先创建或选择项目");return;}
@@ -668,20 +655,178 @@ function addTask(startDate=state.calendarFocusDate||`${state.calendarMonth}-01`)
  p.tasks.push({id,name:"新建任务",phase:p.phases?.[0]?.id||"develop",role:"producer",manualStart:startDate||p.startDate,duration:2,headcount:1,intensity:1,deps:[],deliverables:[],note:""});
  recalcProject(p);state.selectedTask={projectId:p.id,taskId:id};saveState();renderOverlay();
 }
-function timelineFilename(){
- const name=getProject(state.activeProjectId)?.name||"全部项目";
+function addDeliveryTask(){
+ clearDeliveryDraft();
+ const project=getProject(state.activeProjectId)||state.projects[0];
+ if(!project)return;
+ const draft={id:"TASK-"+crypto.randomUUID(),name:"新建任务",phase:projectPhases(project)[0].id,role:"producer",manualStart:null,duration:2,headcount:1,intensity:1,deps:[],deliverables:[],note:""};
+ recalcProject({...project,tasks:[...project.tasks.map(task=>({...task})),draft]});
+ state.selectedTask={projectId:project.id,taskId:draft.id,draft};
+ renderOverlay();
+ nextTick(()=>$("#editTaskName")?.select());
+}
+const deliveryFiles=new Map();
+const removedDeliveries=new Set();
+let savingTask=false;
+function clearDeliveryDraft(){
+ deliveryFiles.clear();
+ removedDeliveries.clear();
+}
+function deliveryItems(){
+ return [...new Set(($("#editTaskDeliverables")?.value||"").split(/\n/).map(value=>value.trim()).filter(Boolean))];
+}
+function selectedDeliveryTask(){
+ const selection=state.selectedTask;
+ return selection?.draft||getProject(selection?.projectId)?.tasks.find(task=>task.id===selection.taskId);
+}
+function updateDeliveryAttachments(){
+ const container=$("#editTaskAttachments");
+ if(!container)return;
+ const stored=new Map((selectedDeliveryTask()?.deliveryAttachments||[]).map(entry=>[entry.item,entry]));
+ container.innerHTML=clean(deliveryItems().map(item=>{
+  const picked=deliveryFiles.get(item),saved=removedDeliveries.has(item)?null:stored.get(item);
+  const name=picked?.name||saved?.name;
+  const extension=name?.match(/[^.]\.([a-z\d]{1,8})$/i)?.[1].toUpperCase();
+  return `<div class="task-delivery-attachment">
+   <span class="task-attachment-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H6V4a1 1 0 0 1 1-1zM14 3v5h4M9 12h6m-6 4h6"/></svg></span>
+   <div class="task-attachment-info">
+    <div class="task-attachment-heading"><strong>${esc(item)}</strong><span class="task-attachment-status ${picked?"is-pending":saved?"is-ready":""}">${picked?"待保存":saved?"已上传":"未上传"}</span></div>
+    ${name?`<div class="task-attachment-file">${extension?`<span class="task-attachment-format">${esc(extension)}</span>`:""}${picked?`<small>${esc(name)}</small>`:`<a href="/api/workspace/attachments/${esc(saved.id)}/" download>${esc(name)}</a>`}</div>`:""}
+   </div>
+   <div class="task-attachment-actions">
+    <label class="task-upload-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M5 15v5h14v-5"/></svg>${name?"更换附件":"上传附件"}<input type="file" data-delivery-file="${esc(item)}" aria-label="上传附件 · ${esc(item)}"></label>
+    ${name?`<button type="button" class="task-attachment-remove" data-action="remove-delivery-file" data-item="${esc(item)}" aria-label="移除附件 · ${esc(item)}">移除</button>`:""}
+   </div>
+  </div>`;
+ }).join(""));
+}
+async function saveTaskWithDeliveries(element){
+ if(savingTask)return;
+ const project=getProject(element.dataset.project),task=selectedDeliveryTask();
+ if(!project||!task)return;
+ const changes={...deliveryTaskForm(),...readTaskScheduleInputs(task)};
+ const files=[],attachments=[];
+ for(const item of changes.deliverables){
+  const file=deliveryFiles.get(item);
+  const old=(task.deliveryAttachments||[]).find(entry=>entry.item===item);
+  if(file){
+   const id=crypto.randomUUID();
+   files.push([id,file]);
+   attachments.push({id,item,name:file.name});
+  }else if(old&&!removedDeliveries.has(item))attachments.push(old);
+ }
+ if(files.reduce((sum,[,file])=>sum+file.size,0)>50*1024*1024){toast("一次保存的附件不能超过 50 MB");return;}
+ const statusField=$("#editTaskStatus");
+ let status=statusField.value===statusField.dataset.initialStatus?savedTaskStatus(task):statusField.value;
+ if(changes.deliverables.length){
+  if(attachments.length===changes.deliverables.length)status="已完成";
+  else if(status==="已完成")status="待确认";
+ }
+ const tasks=project.tasks;
+ const draft=state.selectedTask.draft;
+ const updated={...task,...changes,deliveryAttachments:attachments,status};
+ project.tasks=tasks.map(item=>item===task?updated:{...item});
+ if(draft)project.tasks.push(updated);
+ recalcProject(project);
+ savingTask=true;
+ const drawer=$("#overlayRoot .task-detail");
+ if(drawer)drawer.inert=true;
+ try{
+  saveState(files);
+  await flush();
+  clearDeliveryDraft();
+  state.selectedTask=null;
+  render();
+  toast(status==="已完成"?"任务已完成":draft?"任务已添加":"任务已更新");
+ }catch{
+  project.tasks=tasks;
+  toast("任务和附件保存失败，请重试");
+ }finally{
+  savingTask=false;
+  if(drawer)drawer.inert=false;
+ }
+}
+function deliveryTaskForm(){
+ return {
+  name:$("#editTaskName").value.trim()||"未命名任务",
+  phase:$("#editTaskPhase").value,
+  status:$("#editTaskStatus").value,
+  deliverables:deliveryItems(),
+  note:$("#editTaskNote").value.trim(),
+ };
+}
+function changeDeliveryTaskProject(id){
+ const selection=state.selectedTask,project=getProject(id);
+ if(!selection?.draft||!project)return;
+ const draft={...selection.draft,...deliveryTaskForm(),...readTaskScheduleInputs(selection.draft),
+  phase:projectPhases(project)[0].id,deps:[]};
+ recalcProject({...project,tasks:[...project.tasks.map(task=>({...task})),draft]});
+ state.selectedTask={projectId:id,taskId:draft.id,draft};
+ renderOverlay();
+ nextTick(()=>$("#deliveryTaskProject")?.focus());
+}
+function timelineFilename(name=getProject(state.activeProjectId)?.name||"全部项目"){
  const safeName=name.replace(/[<>:"/\\|?*\x00-\x1F]/g,"_").trim().replace(/\.+$/,"");
  return (safeName||"项目")+"_TIMELINE";
 }
 function printTimeline(){
  const title=document.title;
- document.title=timelineFilename();
+ document.title=state.page==="production"?(total.current()?.name||"总TIMELINE")+"_TIMELINE":timelineFilename();
  window.addEventListener("afterprint",()=>{document.title=title;},{once:true});
  window.print();
 }
-async function exportPdf(){
+async function exportDeliveryXlsx(rows){
+ if(!rows.length){toast("没有可导出的任务");return;}
  const filename=timelineFilename();
- const markup=clean(pageCalendar());
+ try{
+  const {downloadDeliveryXlsx}=await import("./task-delivery-xlsx.js");
+  await downloadDeliveryXlsx(rows,filename);
+  toast("任务与交付物已导出");
+ }catch(error){
+  console.error(error);
+  toast("Excel 导出失败，请重试");
+ }
+}
+async function exportDeliveryPdf(){
+ const wrap=$(".delivery-table-wrap")?.cloneNode(true);
+ if(!wrap||!wrap.querySelector(".delivery-task-row")){toast("没有可导出的任务");return;}
+ wrap.querySelectorAll("button.delivery-task-title").forEach(button=>{
+  const title=document.createElement("strong");
+  title.textContent=button.textContent;
+  button.replaceWith(title);
+ });
+ wrap.querySelectorAll(".delivery-edit-col").forEach(cell=>cell.remove());
+ wrap.querySelectorAll(".delivery-group th").forEach(cell=>{cell.colSpan=8;});
+ const project=getProject(state.activeProjectId)?.name||"全部项目";
+ const title=project+" · 任务与交付物";
+ const filename=timelineFilename();
+ toast("正在生成 PDF…");
+ try{
+  const {downloadTotalTimelinePdf}=await import("./total-timeline-pdf.js");
+  await downloadTotalTimelinePdf([{title,html:wrap.outerHTML}],filename,"delivery-page");
+  toast("任务与交付物 PDF 已下载");
+ }catch(error){
+  console.error(error);
+  toast("PDF 下载失败，请重试");
+ }
+}
+async function exportPdf(){
+ if(state.page==="tasks"){await exportDeliveryPdf();return;}
+ if(state.page==="production"){
+  const details=total.exportDetails();
+  const tables=total.printTables().map(table=>({...table,html:clean(table.html)}));
+  if(!details||!tables.length){toast("没有可导出的总TIMELINE内容");return;}
+  toast("正在生成 PDF…");
+  try{
+   const {downloadTotalTimelinePdf}=await import("./total-timeline-pdf.js");
+   await downloadTotalTimelinePdf(tables,details.filename);
+   toast("总TIMELINE PDF 已下载");
+  }catch(error){console.error(error);toast("PDF 下载失败，请重试");}
+  return;
+ }
+ const project=state.page==="settings"?getProject(view.settingsProject?.id):null;
+ const filename=timelineFilename(project?.name);
+ const markup=clean(pageCalendar(project));
  toast("正在生成 PDF…");
  try{
   const {downloadCalendarPdf}=await import("./calendar-pdf.js");
@@ -693,6 +838,20 @@ async function exportPdf(){
  }
 }
 async function exportXlsx(){
+ if(state.page==="settings"){
+  await exportProjectSettings(view.settingsProject?.id);
+  return;
+ }
+ if(state.page==="production"){
+  const table=$("#appContent .production-table");
+  const details=total.exportDetails();
+  if(!table||!details){toast("没有可导出的总TIMELINE内容");return;}
+  try{
+   const {downloadTotalTimeline}=await import("./total-timeline-xlsx.js");
+   if(await downloadTotalTimeline(table,details.filename))toast("总TIMELINE 已导出");
+  }catch(error){console.error(error);toast("Excel 导出失败，请重试");}
+  return;
+ }
  recalcAll();
  const calendar=document.createElement("template");
  calendar.innerHTML=clean(pageCalendar());
@@ -780,6 +939,7 @@ function previewTaskSchedule(){
  if(!selection)return;
  const project=getProject(selection.projectId);
  const tasks=project.tasks.map(task=>({...task}));
+ if(selection.draft)tasks.push({...selection.draft});
  const task=tasks.find(item=>item.id===selection.taskId);
  if(!task)return;
  Object.assign(task,readTaskScheduleInputs(task));
@@ -801,22 +961,9 @@ function previewTaskSchedule(){
 }
 function onAction(e){
  const el=e.target.closest("[data-action]");if(!el)return;const a=el.dataset.action;
+ if(a.startsWith("people-")){people.action(a,el);return;}
+ if(a.startsWith("tt-")){total.action(a,el);return;}
  if(a==="stop"){e.stopPropagation();return;}
- if(a==="select-permission-role"){state.selectedPermissionRole=el.dataset.id;render();return;}
- if(a==="toggle-member-form"){state.showMemberForm=!state.showMemberForm;render();return;}
- if(a==="add-member"){
-  const name=$("#newMemberName")?.value.trim(),department=$("#newMemberDepartment")?.value.trim()||"未设置",roleId=$("#newMemberRole")?.value||"viewer";
-  if(!name){toast("请填写成员名称");return;}
-  state.permissions.users.push({id:"U-"+String(Date.now()).slice(-8),name,department,roleId,status:"启用"});
-  state.showMemberForm=false;saveState();render();toast("成员已添加");return;
- }
- if(a==="save-permissions"){saveState();state.permissionsDirty=false;render();toast("正在保存权限设置");return;}
- if(a==="reset-permissions"){
-  if(!confirm("确定恢复默认角色权限吗？成员列表会保留，角色权限将恢复初始配置。"))return;
-  const users=state.permissions.users||[];
-  state.permissions=makeDefaultPermissions();state.permissions.users=users;
-  state.selectedPermissionRole="admin";state.permissionsDirty=false;saveState();render();toast("默认权限已恢复");return;
- }
  if(a==="new-project"){state.modal="project";renderOverlay();return;}
  if(a==="close-modal"){state.modal=null;renderOverlay();return;}
  if(a==="create-project"){createProjectFromForm();return;}
@@ -873,35 +1020,77 @@ function onAction(e){
   return;
  }
  if(a==="add-task"){addTask();return;}
+ if(a==="add-delivery-task"){addDeliveryTask();return;}
  if(a==="open-task"){openTask(el.dataset.project,el.dataset.id);return;}
- if(a==="close-drawer"){state.selectedTask=null;renderOverlay();return;}
- if(a==="save-task"){
-  const p=getProject(el.dataset.project),t=p?.tasks.find(x=>x.id===el.dataset.id);if(!t)return;
-  t.name=$("#editTaskName").value.trim()||"未命名任务";
-  t.phase=$("#editTaskPhase").value;
-  Object.assign(t,readTaskScheduleInputs(t));
-  t.deliverables=$("#editTaskDeliverables").value.split(/\n/).map(x=>x.trim()).filter(Boolean);t.note=$("#editTaskNote").value.trim();
-  state.selectedTask=null;recalcProject(p);saveState();render();toast("任务已更新，项目后续日期已重算");return;
+ if(savingTask&&["close-drawer","delete-task","save-task"].includes(a))return;
+ if(a==="close-drawer"){clearDeliveryDraft();state.selectedTask=null;renderOverlay();return;}
+ if(a==="remove-delivery-file"){
+  deliveryFiles.delete(el.dataset.item);
+  removedDeliveries.add(el.dataset.item);
+  updateDeliveryAttachments();return;
  }
+ if(a==="save-task"){void saveTaskWithDeliveries(el);return;}
  if(a==="delete-task"){
   const p=getProject(el.dataset.project);if(!p)return;p.tasks=p.tasks.filter(t=>t.id!==el.dataset.id);p.tasks.forEach(t=>t.deps=(t.deps||[]).filter(id=>id!==el.dataset.id));state.selectedTask=null;recalcProject(p);saveState();render();toast("任务已删除");return;
  }
- if(a==="save-settings"){
-  const p=getProject(el.dataset.id);if(!p)return;p.name=$("#settingName").value.trim()||"未命名项目";p.client=$("#settingClient").value.trim();p.type=$("#settingType").value.trim();p.status=$("#settingStatus").value;p.startDate=$("#settingStart").value||p.startDate;p.deadline=$("#settingDeadline").value||p.deadline;recalcProject(p);saveState();render();toast("项目设置已保存");return;
+}
+function selectSettingsProject(id){
+ if(!getProject(id))return;
+ state.settingsProjectId=id;
+ saveState();
+ render();
+}
+function saveProjectSettings(id,changes){
+ const project=getProject(id);
+ if(!project)return;
+ Object.assign(project,changes);
+ recalcProject(project);
+ saveState();
+ render();
+ flush().then(()=>toast("项目设置已保存")).catch(()=>toast("项目设置尚未写入数据库"));
+}
+function removeSettingsProject(id){
+ state.projects=state.projects.filter(project=>project.id!==id);
+ if(state.activeProjectId===id)state.activeProjectId="all";
+ state.settingsProjectId=state.projects[0]?.id||"";
+ state.page="projects";
+ saveState();
+ render();
+}
+async function exportProjectSettings(id){
+ const project=getProject(id);
+ if(!project)return;
+ try{
+  await flush();
+  if(view.sync.startsWith("保存失败"))throw new Error(view.sync);
+  const {downloadProjectSettings}=await import("./project-settings-xlsx.js");
+  await downloadProjectSettings(project,timelineFilename(project.name),task=>phaseBy(task.phase,project)?.name,task=>roleBy(task.role).name);
+  toast("项目 Excel 已导出");
+ }catch(error){
+  console.error(error);
+  toast("项目 Excel 导出失败");
  }
- if(a==="delete-project"){
-  if(!confirm("确定删除该项目及其全部任务吗？"))return;state.projects=state.projects.filter(p=>p.id!==el.dataset.id);state.activeProjectId="all";state.settingsProjectId=state.projects[0]?.id||"";state.page="projects";saveState();render();toast("项目已删除");return;
- }
- if(a==="add-holiday"){const p=getProject(el.dataset.id);if(p){p.holidays.push("2027-02-01");recalcProject(p);saveState();render();}return;}
- if(a==="remove-holiday"){const p=getProject(el.dataset.id);if(p){p.holidays.splice(Number(el.dataset.index),1);recalcProject(p);saveState();render();}return;}
- if(a==="export"){exportXlsx();return;}
- if(a==="reset-demo"){if(!confirm("恢复演示数据会覆盖数据库中的所有项目和任务，确定继续吗？"))return;state.projects=makeDemoProjects();state.activeProjectId="all";state.settingsProjectId=state.projects[0].id;state.calendarMonth="2026-12";state.page="calendar";saveState();render();toast("演示数据已恢复");return;}
+}
+function createSettingsProject(){
+ state.modal="project";
+ renderOverlay();
 }
 function click(e){
  onAction(e);
  const nav=e.target.closest("[data-page]");if(nav){state.page=nav.dataset.page;if(state.page==="settings"&&!getProject(state.settingsProjectId))state.settingsProjectId=state.projects[0]?.id||"";saveState();render();}
 }
 function change(e){
+ const item=e.target.dataset.deliveryFile;
+ if(item!==undefined){
+  const file=e.target.files?.[0];
+  if(!file)return;
+  if(!file.size||file.size>25*1024*1024||file.name.length>255){toast("请选择不超过 25 MB 的非空文件，文件名最多 255 个字符");e.target.value="";return;}
+  deliveryFiles.set(item,file);
+  updateDeliveryAttachments();
+  return;
+ }
+ if(e.target.id==="deliveryTaskProject"){changeDeliveryTaskProject(e.target.value);return;}
+ if(state.page==="production")total.change(e);
  if(e.target.matches("#editTaskDeps input"))updateTaskDependencies();
  if(e.target.matches("#editTaskStart,#editTaskWeekend,#editTaskDeps input,#editTaskRole,#editTaskDuration,#editTaskHeadcount"))previewTaskSchedule();
  if(e.target.id==="projectScope"){state.activeProjectId=e.target.value;saveState();render();return;}
@@ -917,31 +1106,23 @@ function change(e){
   state.calendarViewMode=next;saveState();render();
  }
  if(e.target.id==="projectStatusFilter"){state.projectStatusFilter=e.target.value;render();return;}
- if(e.target.id==="settingsProjectSelect"){state.settingsProjectId=e.target.value;saveState();render();}
- const perm=e.target.closest("[data-permission-module]");
- if(perm){
-  const role=state.permissions.roles.find(r=>r.id===state.selectedPermissionRole);
-  if(role){
-   role.permissions=role.permissions||{};
-   const moduleId=perm.dataset.permissionModule,actionId=perm.dataset.permissionAction;
-   const current=role.permissions[moduleId]||[];
-   role.permissions[moduleId]=perm.checked?[...new Set([...current,actionId])]:current.filter(x=>x!==actionId);
-   state.permissionsDirty=true;
-   const badge=document.querySelector(".panel .panel-head .badge");
-   if(badge){badge.classList.replace("teal","gold");badge.textContent="有未保存修改";}
-  }
- }
- const userRole=e.target.closest("[data-user-role]");
- if(userRole){
-  const user=state.permissions.users.find(u=>u.id===userRole.dataset.userRole);
-  if(user){user.roleId=userRole.value;saveState();toast("成员角色已更新");}
- }
- const h=e.target.closest("[data-holiday-project]");if(h){const p=getProject(h.dataset.holidayProject);if(p){if(!h.value){render();return;}p.holidays[Number(h.dataset.holidayIndex)]=h.value;recalcProject(p);saveState();render();}}
+
 }
-function input(e){if(e.target.id==="taskDepSearch")updateTaskDependencies();if(e.target.id==="projectSearch"){const pos=e.target.selectionStart;state.projectSearch=e.target.value;view.content=clean(pageProjects());nextTick(()=>{const n=$("#projectSearch");n?.focus();n?.setSelectionRange(pos,pos);});}}
+function input(e){if(e.target.id==="editTaskDeliverables"&&!e.isComposing)updateDeliveryAttachments();if(state.page==="people")people.input(e);if(state.page==="production")total.input(e);if(e.target.id==="taskDepSearch")updateTaskDependencies();if(e.target.id==="projectSearch"){const pos=e.target.selectionStart;state.projectSearch=e.target.value;view.content=clean(pageProjects());nextTick(()=>{const n=$("#projectSearch");n?.focus();n?.setSelectionRange(pos,pos);});}}
 async function start(){
- try{await loadState();render();registerMcp();view.ready=true;}
+ try{
+  await loadState();render();registerMcp();view.ready=true;
+  let statusDate=taskStatusDate();
+  setInterval(()=>{
+   const today=taskStatusDate();
+   if(today===statusDate||state.selectedTask||state.modal)return;
+   statusDate=today;
+   if(["calendar","tasks"].includes(state.page))render();
+  },30000);
+ }
  catch(error){view.sync="加载失败："+error.message;}
 }
-return {view,start,click,change,input,exportXlsx,exportPdf,print:printTimeline};
+function submit(e){if(state.page==="people")people.submit(e);}
+function keydown(e){if(state.page==="people")people.keydown(e);else total.keydown(e);}
+return {view,start,permissionModules,permissionActions,defaultPermissions:makeDefaultPermissions(),savePermissions,selectSettingsProject,saveProjectSettings,removeSettingsProject,createSettingsProject,openProjectTimeline,click,change,input,submit,dblclick:total.dblclick,keydown,focusout:total.focusout,exportDeliveryXlsx,exportXlsx,exportPdf,print:printTimeline};
 }

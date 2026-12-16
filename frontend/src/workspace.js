@@ -3,6 +3,7 @@ let report
 let queued
 let pending
 let savedSnapshot
+const pendingFiles = new Map()
 
 async function request(init) {
   const response = await fetch('/api/workspace/', init)
@@ -17,12 +18,17 @@ export async function loadWorkspace(onStatus) {
   report = onStatus
   const data = await request()
   revision = data.revision
-  savedSnapshot = JSON.stringify({ projects: data.projects, permissions: data.permissions })
+  savedSnapshot = JSON.stringify({ projects: data.projects, permissions: data.permissions, totalTimeline: data.totalTimeline, people: data.people })
   report('数据库已连接')
   return data
 }
 
-export function queueSave(snapshot) {
+export function queueSave(snapshot, files = []) {
+  const references = new Set(snapshot.projects.flatMap(project => project.tasks.flatMap(
+    task => (task.deliveryAttachments || []).map(attachment => attachment.id),
+  )))
+  for (const id of pendingFiles.keys()) if (!references.has(id)) pendingFiles.delete(id)
+  for (const [id, file] of files) pendingFiles.set(id, file)
   queued = JSON.stringify(snapshot)
   if (pending || queued === savedSnapshot) return
   pending = saveQueued().finally(() => { pending = undefined })
@@ -39,11 +45,19 @@ async function saveQueued() {
     while (queued !== savedSnapshot) {
       const snapshot = queued
       const csrf = document.cookie.split('; ').find(cookie => cookie.startsWith('csrftoken='))?.slice(10)
+      const dataToSave = { revision, ...JSON.parse(snapshot) }
+      const files = [...pendingFiles]
+      const form = new FormData()
+      if (files.length) {
+        form.set('snapshot', JSON.stringify(dataToSave))
+        for (const [id, file] of files) form.set(id, file)
+      }
       const data = await request({
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf ?? '' },
-        body: JSON.stringify({ revision, ...JSON.parse(snapshot) }),
+        method: files.length ? 'POST' : 'PUT',
+        headers: files.length ? { 'X-CSRFToken': csrf ?? '' } : { 'Content-Type': 'application/json', 'X-CSRFToken': csrf ?? '' },
+        body: files.length ? form : JSON.stringify(dataToSave),
       })
+      for (const [id] of files) pendingFiles.delete(id)
       revision = data.revision
       savedSnapshot = snapshot
     }

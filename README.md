@@ -15,6 +15,10 @@ Vue 3 与 Vite 提供界面，Django 提供 JSON API，MySQL 8.4 持久化工作
 - Excel 日历导出（.xlsx）、PDF 直接下载、浏览器打印、恢复演示数据。
 - 保留浏览器端 `window.TimelineMCP` 和 `timeline:mcp-write` 事件。加载完工作区后，调用 `await window.TimelineMCP.writeTimeline(payload)` 可按原型协议导入数据并等待保存。
 
+## 总TIMELINE
+
+侧栏的「总TIMELINE」提供独立项目库。可维护分类任务排期、日期与渠道传播矩阵，并导出当前表格至 Excel。双击表格单元格编辑，文本框可用 Ctrl+Enter 保存、Esc 取消。传播规划最多 120 天。
+
 ## Django API
 
 `GET /api/workspace/` 返回 `revision`、`projects` 与 `permissions`，并设置 CSRF cookie。`PUT /api/workspace/` 接收同样的结构，写入时应携带 CSRF token 和最近读取的版本号。HTTP 409 表示已有其他写入，请读取最新数据后再提交。导航和日期视图偏好存放在当前浏览器中。
@@ -24,6 +28,20 @@ Vue 3 与 Vite 提供界面，Django 提供 JSON API，MySQL 8.4 持久化工作
 ## AI 分析项目文件与 MCP 写入
 
 Timeline 提供本地 stdio MCP 服务。先运行 `docker compose up --build -d`。支持本地 MCP 的客户端可导入 [配置示例](mcp-config.example.json)。如果项目移到其他位置，将配置中的 Compose 文件路径换成实际绝对路径。
+
+### 本机固定配置（暂无登录，免 Docker）
+
+[Docker 起不来或没登录时] 直接导入 [mcp-config.local.json](mcp-config.local.json)：它用本机 `.venv\Scripts\python.exe` 跑 `backend/manage.py timeline_mcp`，`TIMELINE_SQLITE=1` 走 `backend/dev.sqlite3`，不需要登录或 Docker。已合并进 `~/.workbuddy/mcp.json` 的 `mcpServers.timeline`（首次使用让 WorkBuddy 在连接器页点一次信任）。
+
+### 总TIMELINE：聊天记录 / 文件 / 链接 → 排期
+
+用户可以把聊天记录（直接粘贴）、本地文件路径（`.pdf / .docx / .xlsx / .txt / .md / .csv`）或网页链接丢给 AI，由 AI 抽成「总TIMELINE」独立项目并写入（与项目日历互不影响）。
+
+- `timeline_read_source`：读来源。`type='text'` 读聊天记录；`type='path'` 读本地文件（自动抽取文本）；`type='url'` 读链接（需要登录的链接会提示改用粘贴）。
+- `timeline_list_total_timeline`：列出总TIMELINE已有项目与业务类别。
+- `timeline_preview_total_timeline`：校验并预览（不写入），返回任务数、类别、超期项与传播规划天数。
+- `timeline_write_total_timeline`：写入总TIMELINE，返回 `total_timeline_url`（形如 `http://127.0.0.1:5173/?page=production&total=<项目ID>`，打开直达该项目）。
+- 业务类别只能是：商务部分 / 视频 / 设计 / 策划文案 / 周边物料 / 线下物料 / 传播；日期 `YYYY-MM-DD`。重复提交相同内容幂等，覆盖已有项目需显式 `replace_existing=true`。
 
 Codex CLI 也可用以下命令注册服务。注册后开启新对话，确认客户端发现了 `timeline`。
 
