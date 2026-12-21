@@ -15,7 +15,7 @@ function departmentTone(department) {
   return `people-tone-${index < 0 ? 5 + ([...department].reduce((sum, char) => sum + char.codePointAt(0), 0) % 2) : index}`
 }
 
-function titleParts(person) {
+export function titleParts(person) {
   if (person.titleEnglish !== undefined) return [person.title, person.titleEnglish]
   const title = person.title.trim()
   const leadingEnglish = title.match(/^([A-Za-z][\x20-\x7e]*?)\s*(\p{Script=Han}.*)$/u)
@@ -103,7 +103,7 @@ export function usePeople({ $, esc, render, renderOverlay, refresh, saveState, t
       <div class="people-modal-head">
         <div>${deleting ? '' : '<div class="people-eyebrow">MEMBER PROFILE</div>'}
           <h2 id="peopleDialogTitle">${deleting ? '删除人员' : person ? '编辑人员' : '新增人员'}</h2>
-          <p>${deleting ? '已分配的任务会保留原负责人姓名。' : '维护成员基础资料'}</p>
+          <p>${deleting ? '该成员将从项目及任务负责人中移除，总 TIMELINE 保留原负责人姓名。' : '维护成员基础资料'}</p>
         </div>
         <button type="button" class="people-icon-button" data-action="people-close" aria-label="关闭">${icon('close')}</button>
       </div>

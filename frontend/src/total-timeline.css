@@ -543,15 +543,7 @@ select.tt-inline-editor{cursor:pointer}
 .total-timeline-page .propagation-table th.tt-strategy-editable:hover{
  filter:saturate(1.08);box-shadow:inset 0 0 0 2px rgba(13,132,121,.28);
 }
-.total-timeline-page .propagation-table th.tt-strategy-editable.tt-cell-editing{
- padding:7px!important;background:#f0f8f7!important;box-shadow:inset 0 0 0 2px #0d9488;
-}
-.total-timeline-page .propagation-table .tt-strategy-inline-editor{
- display:block;width:100%;min-width:110px;min-height:52px;max-height:160px;resize:vertical;
- box-sizing:border-box;border:1px solid #8bc9c2;border-radius:7px;background:#fff;
- color:#29434b;padding:7px 8px;font:inherit;font-size:11px;line-height:1.5;
- text-align:center;outline:none;
-}
+.total-timeline-page .propagation-table .pm-strategy-row .pm-strategy-label{z-index:12}
 .total-timeline-page .tt-inline-editor:focus{border-color:#0d9488}
 @media print {
  .total-timeline-page button,.total-timeline-page .production-tools,.total-timeline-page .tt-project-tools{display:none!important}

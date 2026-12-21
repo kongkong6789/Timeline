@@ -3,14 +3,14 @@ import { computed, ref, watch } from 'vue'
 
 const props = defineProps({
   projects: { type: Array, required: true },
+  scopeName: { type: String, required: true },
   scope: { type: String, required: true },
 })
 const query = ref('')
-const role = ref('')
 const stage = ref('')
 watch(() => props.scope, () => { stage.value = '' })
 
-const project = computed(() => props.scope === 'all' ? null : props.projects[0])
+const project = computed(() => props.projects.find(item => item.id === props.scope))
 const phases = computed(() => {
   const result = new Map()
   for (const { tasks } of props.projects) {
@@ -25,12 +25,6 @@ const phases = computed(() => {
 watch(phases, phases => {
   if (stage.value && !phases.some(phase => phase.key === stage.value)) stage.value = ''
 })
-const roles = computed(() => [...new Map(props.projects.flatMap(
-  project => project.tasks.map(task => [task.role.id, task.role.name]),
-)).entries()])
-watch(roles, roles => {
-  if (role.value && !roles.some(([id]) => id === role.value)) role.value = ''
-})
 const allTasks = computed(() => props.projects.flatMap(project => project.tasks))
 const stats = computed(() => [
   ['任务总数', allTasks.value.length, '项'],
@@ -43,18 +37,12 @@ const filtered = computed(() => {
     ...project,
     tasks: project.tasks.filter(task =>
       (!stage.value || stage.value === task.phase.key) &&
-      (!role.value || role.value === task.role.id) &&
-      (!needle || [project.name, task.name, task.role.name, ...task.deliverables].some(value => value.toLowerCase().includes(needle))),
+      (!needle || [project.name, task.name, task.role.name, ...task.owners.flatMap(p => [p.name, p.title]), ...task.deliverables].some(value => value.toLowerCase().includes(needle))),
     ),
   })).filter(project => project.tasks.length)
 })
 const count = computed(() => filtered.value.reduce((sum, project) => sum + project.tasks.length, 0))
 
-function reset() {
-  query.value = ''
-  role.value = ''
-  stage.value = ''
-}
 const shortDate = date => date ? date.slice(5).replace('-', '/') : '—'
 function years(task) {
   const start = task.start?.slice(0, 4)
@@ -63,8 +51,9 @@ function years(task) {
 }
 
 defineExpose({ exportRows: () => filtered.value.flatMap(project => project.tasks.map(task => [
-  project.name, task.name, task.phase.name, task.role.name, task.start, task.end,
-  task.duration, task.headcount, task.personDays, task.dependencies.join('；'), task.deliverables.join('\n'),
+  project.name, task.name, task.phase.name, task.start, task.end,
+  task.duration, task.headcount, task.owners.map(p => p.title).join('\n'),
+  task.owners.map(p => p.name).join('\n'), task.deliverables.join('\n'),
 ])) })
 </script>
 
@@ -74,7 +63,7 @@ defineExpose({ exportRows: () => filtered.value.flatMap(project => project.tasks
       <div>
         <div class="eyebrow">PROJECT DELIVERY / 项目执行</div>
         <h1>任务与交付物</h1>
-        <p>制作排期、交付节点与任务依赖</p>
+        <p>制作排期与交付节点</p>
       </div>
       <button class="btn delivery-add no-print" type="button" data-action="add-delivery-task" :disabled="!projects.length">＋ 添加任务</button>
     </header>
@@ -84,7 +73,7 @@ defineExpose({ exportRows: () => filtered.value.flatMap(project => project.tasks
         <span class="delivery-project-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7V5h6l2 2h10v12H3z"/></svg></span>
         <div>
           <div class="delivery-kicker">{{ project ? '当前项目' : '项目范围' }}</div>
-          <h2>{{ project?.name || '全部项目' }}</h2>
+          <h2>{{ scopeName }}</h2>
           <p>{{ project ? [project.client, project.type, project.id].filter(Boolean).join(' · ') : projects.length + ' 个项目 · 跨项目任务清单' }}</p>
         </div>
       </div>
@@ -103,12 +92,8 @@ defineExpose({ exportRows: () => filtered.value.flatMap(project => project.tasks
       <div class="delivery-controls no-print">
         <label class="delivery-search">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
-          <input v-model="query" type="text" role="searchbox" placeholder="搜索任务、交付物或职能" aria-label="搜索任务、交付物或职能">
+          <input v-model="query" type="text" role="searchbox" placeholder="搜索任务、交付物、职位或负责人" aria-label="搜索任务、交付物、职位或负责人">
         </label>
-        <select v-model="role" aria-label="筛选责任职能">
-          <option value="">全部职能</option><option v-for="[id, name] in roles" :key="id" :value="id">{{ name }}</option>
-        </select>
-        <button class="btn-line" type="button" @click="reset">重置</button>
         <span class="delivery-matches" role="status">{{ count }} 项匹配结果</span>
       </div>
       <nav class="delivery-tabs no-print" aria-label="按制作阶段筛选">
@@ -120,14 +105,15 @@ defineExpose({ exportRows: () => filtered.value.flatMap(project => project.tasks
 
       <div class="delivery-table-wrap">
         <table class="delivery-table">
-          <colgroup><col class="delivery-task-col"><col class="delivery-stage-col"><col class="delivery-role-col"><col class="delivery-date-col"><col class="delivery-number-col"><col class="delivery-number-col"><col class="delivery-number-col"><col class="delivery-deps-col"><col class="delivery-edit-col"></colgroup>
+          <colgroup><col class="delivery-task-col"><col class="delivery-stage-col"><col class="delivery-date-col"><col class="delivery-number-col"><col class="delivery-number-col"><col class="delivery-position-col"><col class="delivery-owner-col"><col class="delivery-edit-col"></colgroup>
           <thead><tr>
-            <th scope="col">任务名称 / 交付物</th><th scope="col">制作阶段</th><th scope="col">责任职能</th><th scope="col">计划日期</th>
-            <th scope="col" class="delivery-num">工期</th><th scope="col" class="delivery-num">人数</th><th scope="col" class="delivery-num">人天</th>
-            <th scope="col">前置任务</th><th scope="col" class="delivery-edit-col">操作</th>
+            <th scope="col">任务名称 / 交付物</th><th scope="col">制作阶段</th><th scope="col">计划日期</th>
+            <th scope="col" class="delivery-num">工期</th><th scope="col" class="delivery-num">人数</th>
+            <th scope="col">职位</th><th scope="col">负责人</th>
+            <th scope="col" class="delivery-edit-col">操作</th>
           </tr></thead>
           <tbody v-for="group in filtered" :key="group.id">
-            <tr v-if="scope === 'all'" class="delivery-group"><th scope="rowgroup" colspan="9">
+            <tr v-if="!project" class="delivery-group"><th scope="rowgroup" colspan="8">
               <i class="delivery-dot" :style="{ '--delivery-dot': group.color }" aria-hidden="true"></i>{{ group.name }} <small>{{ group.tasks.length }} 项</small>
             </th></tr>
             <tr v-for="task in group.tasks" :key="task.id" class="delivery-task-row">
@@ -148,21 +134,29 @@ defineExpose({ exportRows: () => filtered.value.flatMap(project => project.tasks
               <td><span class="delivery-phase" :style="{ color: task.phase.textColor, backgroundColor: task.phase.color + '18' }">
                 <i class="delivery-dot" :style="{ '--delivery-dot': task.phase.color }" aria-hidden="true"></i>{{ task.phase.name }}
               </span></td>
-              <td>{{ task.role.name }} <span v-if="task.role.external" class="delivery-external">外部</span></td>
               <td><div class="delivery-dates">{{ shortDate(task.start) }} <span>–</span> {{ shortDate(task.end) }}</div><small class="delivery-year">{{ years(task) }}</small></td>
               <td class="delivery-num">{{ task.duration }} 天</td><td class="delivery-num">{{ task.headcount }}</td>
-              <td class="delivery-num delivery-effort">{{ task.personDays.toFixed(1) }}</td>
-              <td class="delivery-deps">{{ task.dependencies.join('；') || '—' }}</td>
+              <td class="delivery-positions">
+                <span v-for="owner in task.owners" :key="owner.id" :title="owner.title">{{ owner.title }}</span>
+                <span v-if="!task.owners.length">—</span>
+              </td>
+              <td>
+                <button type="button" class="delivery-owners" data-action="edit-task-owners" :data-project="group.id"
+                  :data-id="task.id" :aria-label="'指定负责人：' + task.name" title="编辑任务负责人">
+                  <span v-for="owner in task.owners" :key="owner.id" :title="owner.name + ' · ' + owner.title">{{ owner.name }}</span>
+                  <span v-if="!task.owners.length" class="delivery-unassigned">＋ 指定</span>
+                </button>
+              </td>
               <td class="delivery-edit-col"><button class="delivery-edit" type="button" data-action="open-task" :data-project="group.id" :data-id="task.id" :aria-label="'编辑 ' + task.name" title="编辑任务">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H5v14h14v-7m-9 2 1-4 7-7 3 3-7 7z"/></svg>
               </button></td>
             </tr>
           </tbody>
-          <tbody v-if="!count"><tr><td colspan="9" class="delivery-empty">没有符合条件的任务</td></tr></tbody>
+          <tbody v-if="!count"><tr><td colspan="8" class="delivery-empty">没有符合条件的任务</td></tr></tbody>
         </table>
       </div>
       <footer class="delivery-foot">
-        <span>显示 {{ count }} / {{ allTasks.length }} 项任务</span><span>工期按工作日计算 · 外部审核不计内部人天</span>
+        <span>显示 {{ count }} / {{ allTasks.length }} 项任务</span><span>工期按工作日计算</span>
       </footer>
     </section>
   </div>

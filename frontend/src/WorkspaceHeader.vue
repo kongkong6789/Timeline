@@ -18,6 +18,14 @@ const emit = defineEmits(['settings-change', 'excel', 'pdf', 'print'])
     <div v-if="picker || showActions" class="top-controls" role="group" aria-label="项目操作工具栏">
       <div v-if="picker" class="toolbar-project-filter">
         <label class="toolbar-scope-label" :for="picker.id">{{ picker.label }}</label>
+        <div v-if="picker.filters" class="toolbar-select-wrap toolbar-confirmation">
+          <select id="projectFilter" aria-label="按项目确认状态筛选" :value="picker.filter">
+            <option v-for="filter in picker.filters" :key="filter.id" :value="filter.id">
+              {{ filter.id === 'all' ? '全部分类' : filter.name }}
+            </option>
+          </select>
+          <svg class="toolbar-select-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        </div>
         <div class="toolbar-select-wrap">
           <svg class="toolbar-select-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18M9 5V3m6 2V3"/></svg>
           <select :id="picker.id" :key="picker.id" :value="picker.value" @change="picker.id === 'settingsProjectSelect' && emit('settings-change', $event)">

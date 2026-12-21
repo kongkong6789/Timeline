@@ -7,6 +7,7 @@ export async function downloadProjectSettings(project, filename, phaseName, role
   settings.addRows([
     ['项目名称', project.name], ['客户 / 品牌', project.client],
     ['项目类型', project.type], ['项目状态', project.status],
+    ['确认状态', project.confirmed ? '确认项目' : '未确认项目'],
     ['项目启动日', project.startDate], ['目标交付日', project.deadline],
     ...project.holidays.map(day => ['额外假期', day]),
     ...(project.sourceFiles || []).map(file => ['排期资料', file]),

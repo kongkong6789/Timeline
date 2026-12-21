@@ -106,3 +106,10 @@
   .toolbar-actions{gap:6px}
   .topbar .toolbar-action{flex:1;padding-inline:6px;font-size:12px}
 }
+
+.toolbar-select-wrap.toolbar-confirmation { flex:0 0 116px; width:116px }
+.toolbar-confirmation select { padding-left:12px }
+@media(max-width:540px) {
+  .toolbar-project-filter:has(.toolbar-confirmation) { flex-wrap:wrap; gap:6px }
+  .toolbar-project-filter:has(.toolbar-confirmation) .toolbar-scope-label { flex-basis:100% }
+}

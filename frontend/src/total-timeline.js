@@ -251,14 +251,17 @@ function renderTotalTimelinePropagation(project,range=propagationRange(project))
  let strategyCells=`<th class="pm-strategy-label" colspan="2">${heading("kicker","span","pm-strategy-kicker")}${heading("title","strong","")}${heading("subtitle","small","")}</th>`;
  function strategyGap(start,end){
   const span=clippedSpan(start,end);
-  return span?`<th class="pm-strategy-empty tt-strategy-editable" data-tt-strategy-index="-1" data-tt-strategy-offset="${Math.max(start,visibleStart)}" data-tt-strategy-span="${span}" title="双击新增策略内容" colspan="${span}"></th>`:"";
+  return Array.from({length:span},(_,i)=>{
+   const offset=Math.max(start,visibleStart)+i;
+   return `<th class="pm-strategy-empty tt-strategy-editable" data-tt-strategy-index="-1" data-tt-strategy-offset="${offset}" title="${addDays(startDate,offset)} · 双击新增策略"></th>`;
+  }).join("");
  }
  let cursor=Math.min(visibleStart,0);
  phases.forEach((phase,index)=>{
   strategyCells+=strategyGap(cursor,phase.startOffset);
   const end=phase.startOffset+phase.span;
   const span=clippedSpan(phase.startOffset,end);
-  if(span)strategyCells+=`<th class="pm-strategy-phase phase-${(index%5)+1} tt-strategy-editable" data-tt-strategy-index="${index}" data-tt-strategy-offset="${phase.startOffset}" data-tt-strategy-span="${phase.span}" title="双击编辑策略内容" colspan="${span}"><span>${esc(phase.text).replace(/\r?\n/g,"<br>")}</span></th>`;
+  if(span)strategyCells+=`<th class="pm-strategy-phase phase-${(index%5)+1} tt-strategy-editable" data-tt-strategy-index="${index}" data-tt-strategy-offset="${phase.startOffset}" title="双击编辑策略内容" colspan="${span}"><span>${esc(phase.text).replace(/\r?\n/g,"<br>")}</span></th>`;
   cursor=end;
  });
  strategyCells+=strategyGap(cursor,visibleEnd);
@@ -298,6 +301,23 @@ function renderTotalTimelinePropagation(project,range=propagationRange(project))
 function ttModalMarkup(){
  const modal=productionUI.modal;
  if(!modal)return "";
+ if(modal.type==="strategy"){
+  const editing=modal.index>=0;
+  return `<div class="dialog-back tt-dialog-back" data-action="tt-close-modal">
+   <section class="dialog tt-dialog" role="dialog" aria-modal="true" aria-labelledby="ttStrategyTitle" data-action="stop">
+    <div class="panel-head"><h2 id="ttStrategyTitle">${editing?"编辑":"新增"}传播策略</h2></div>
+    <label class="field">策略内容<textarea id="ttStrategyText" rows="3">${esc(modal.text)}</textarea></label>
+    <div class="grid-2">
+     <label class="field">开始日期<input type="date" id="ttStrategyStart" value="${modal.start}" min="${earliestPropagationDate}" max="${latestPropagationDate}" required></label>
+     <label class="field">结束日期<input type="date" id="ttStrategyEnd" value="${modal.end}" min="${earliestPropagationDate}" max="${latestPropagationDate}" required></label>
+    </div>
+    <p role="alert" id="ttStrategyError" style="color:#b42318"></p>
+    <div class="tt-modal-actions">
+     ${editing?'<button class="btn-danger" data-action="tt-delete-strategy">删除策略</button>':"<span></span>"}
+     <div class="toolbar"><button class="btn-line" data-action="tt-close-modal">取消</button><button class="btn" data-action="tt-save-strategy">保存</button></div>
+    </div>
+   </section></div>`;
+ }
  if(modal.type==="project"){
   const project=modal.mode==="edit"?ttCurrentProject():null;
   return `<div class="dialog-back tt-dialog-back" data-action="tt-close-modal"><section class="dialog tt-dialog" data-action="stop">
@@ -441,56 +461,49 @@ function ttRefreshPropagationTable(){
   if(next){next.scrollTop=top;next.scrollLeft=left;}});
  }
 }
-function ttFinishStrategyEdit(editor,save=true){
- if(!editor||editor.dataset.finished==="1")return;
- editor.dataset.finished="1";
- const project=ttCurrentProject();
- if(!project?.propagation)return;
- const phases=project.propagation.strategy||(project.propagation.strategy=[]);
- const index=Number(editor.dataset.phaseIndex);
- const offset=Number(editor.dataset.phaseOffset);
- const span=Number(editor.dataset.phaseSpan);
- if(save){
-  const value=String(editor.value??"").trim();
-  if(index>=0&&phases[index]){
-   if(value)phases[index].text=value;
-   else phases.splice(index,1);
-  }else if(value){
-   const shift=extendPropagation(project,offset,offset+span-1);
-   if(shift===null){ttRefreshPropagationTable();return;}
-   phases.push({startOffset:offset+shift,span,text:value});
-   phases.sort((a,b)=>Number(a.startOffset)-Number(b.startOffset));
-  }
-  ttSaveProjects();
-  ttRefreshPropagationTable();
-  toast(value?"传播策略已保存":"空白策略已清除");
- }else{
-  ttRefreshPropagationTable();
- }
-}
 function ttBeginStrategyEdit(e){
- const cell=e.target.closest("th.tt-strategy-editable[data-tt-strategy-offset]");
- if(!cell||cell.querySelector(".tt-inline-editor"))return;
- if(state.page!=="production"||productionUI.tab!=="propagation")return;
- const project=ttCurrentProject();
- const phases=project?.propagation?.strategy||[];
- const index=Number(cell.dataset.ttStrategyIndex);
- const phase=index>=0?phases[index]:null;
- const current=String(phase?.text||"");
+ const cell=e.target.closest("th.tt-strategy-editable");
+ if(!cell||state.page!=="production"||productionUI.tab!=="propagation")return;
  e.preventDefault();
- ttOpenInlineCell(cell);
- const editor=document.createElement("textarea");
- editor.className="tt-inline-editor tt-strategy-inline-editor";
- editor.value=current;
- editor.rows=Math.max(2,Math.min(5,current.split("\n").length+1));
- editor.placeholder=index>=0?"编辑传播策略内容":"输入新增的传播策略内容";
- editor.dataset.mode="strategy";
- editor.dataset.phaseIndex=String(index);
- editor.dataset.phaseOffset=cell.dataset.ttStrategyOffset;
- editor.dataset.phaseSpan=cell.dataset.ttStrategySpan;
- cell.appendChild(editor);
- editor.focus();
- editor.setSelectionRange(editor.value.length,editor.value.length);
+ const project=ttCurrentProject();
+ const index=Number(cell.dataset.ttStrategyIndex);
+ const phase=project.propagation.strategy[index];
+ const start=addDays(propagationStart(project),Number(cell.dataset.ttStrategyOffset));
+ ttOpenModal({type:"strategy",index,start,end:addDays(start,(phase?.span||1)-1),text:phase?.text||""});
+ nextTick(()=>$("#ttStrategyText")?.focus());
+}
+function ttSaveStrategy(remove){
+ const modal=productionUI.modal;
+ if(modal?.type!=="strategy")return;
+ const project=ttCurrentProject();
+ const phases=project.propagation.strategy;
+ const index=modal.index;
+ if(remove){
+  if(index<0)return;
+  phases.splice(index,1);
+ }else{
+  const error=$("#ttStrategyError");
+  const text=$("#ttStrategyText").value.trim();
+  const start=$("#ttStrategyStart"),end=$("#ttStrategyEnd");
+  if(!text){error.textContent="请输入策略内容";return;}
+  if(!start.reportValidity()||!end.reportValidity())return;
+  if(start.value>end.value){error.textContent="结束日期不能早于开始日期";return;}
+  const offset=diff(propagationStart(project),start.value);
+  const span=diff(start.value,end.value)+1;
+  if(phases.some((p,i)=>i!==index&&offset<p.startOffset+p.span&&offset+span>p.startOffset)){
+   error.textContent="所选日期与其他策略重叠，请调整日期";return;
+  }
+  const shift=extendPropagation(project,offset,offset+span-1);
+  if(shift===null){error.textContent=`传播规划总跨度不能超过 ${maxPropagationDays} 天`;return;}
+  const phase={...phases[index],startOffset:offset+shift,span,text};
+  if(index<0)phases.push(phase);
+  else phases[index]=phase;
+  phases.sort((a,b)=>a.startOffset-b.startOffset);
+ }
+ ttSaveProjects();
+ ttCloseModal();
+ ttRefreshPropagationTable();
+ toast(remove?"传播策略已删除":"传播策略已保存");
 }
 
 function ttRefreshTaskTable(){
@@ -541,7 +554,6 @@ function ttCommitInlineEdit(editor,save){
   ttRefreshPropagationTable();
   return;
  }
- if(editor?.dataset?.mode==="strategy"){ttFinishStrategyEdit(editor,save);return;}
  if(editor?.dataset?.mode==="propagation"){ttFinishPropagationCellEdit(editor,save);return;}
  if(!editor||editor.dataset.finished==="1")return;
  editor.dataset.finished="1";
@@ -680,6 +692,11 @@ function ttFinishLabelEdit(editor,save){
  else ttRefreshPropagationTable();
 }
 function ttInlineEditorKeydown(e){
+ if(productionUI.modal?.type==="strategy"){
+  if(e.key==="Escape")ttCloseModal();
+  if(e.key==="Enter"&&e.ctrlKey&&!e.isComposing){e.preventDefault();ttSaveStrategy(false);}
+  return;
+ }
  const editor=e.target.closest(".tt-inline-editor")||e.target.closest(".tt-prop-fields")?.querySelector(".tt-inline-editor");
  if(!editor)return;
  if(e.key==="Escape"){
@@ -697,6 +714,7 @@ function ttInlineEditorFocusout(e){
  },0);
 }
 function action(a,el){
+ if(a==="tt-save-strategy"||a==="tt-delete-strategy"){ttSaveStrategy(a==="tt-delete-strategy");return;}
  if(a==="tt-apply-range"||a==="tt-reset-range"){
   const project=ttCurrentProject();
   if(!project)return;

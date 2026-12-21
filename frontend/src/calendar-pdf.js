@@ -4,7 +4,7 @@ import { jsPDF } from 'jspdf'
 const printControls = [
   '.calendar-header-left', '.calendar-header-right', '.calendar-arrow',
   '.calendar-range-controls', '.day-view-header button', '.day-empty button',
-  '.day-event-open', '.calendar-project-summary [data-page]',
+  '.day-event-open',
 ].join(',')
 
 export async function downloadCalendarPdf(markup, filename) {
@@ -27,7 +27,7 @@ export async function downloadCalendarPdf(markup, filename) {
     const sections = surface.querySelectorAll([
       '.event-calendar-header', '.weekday-row', '.calendar-week',
       '.day-view-header', '.day-empty', '.day-event-card', '.calendar-grid > .empty',
-      '.calendar-footer', '.calendar-project-summary',
+      '.calendar-footer',
     ].join(','))
 
     for (const section of sections) {

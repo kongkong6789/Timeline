@@ -145,6 +145,14 @@ def import_schedule(payload, *, preview=False, replace_existing=False):
     with transaction.atomic():
         record = Workspace.objects.select_for_update().get(pk=1)
         existing = next((item for item in record.projects if item["id"] == project["id"]), None)
+        if existing:
+            assignments = {task["id"]: task["ownerIds"] for task in existing["tasks"] if "ownerIds" in task}
+            for task in project["tasks"]:
+                if task["id"] in assignments:
+                    task["ownerIds"] = assignments[task["id"]]
+            for key in ("confirmed", "ownerIds"):
+                if key in existing:
+                    project[key] = existing[key]
         if existing and existing != project and not replace_existing:
             raise ValueError(f"项目 {project['id']} 已存在。更新时使用 replace_existing=true，或提供新 project_key。")
         if existing != project:

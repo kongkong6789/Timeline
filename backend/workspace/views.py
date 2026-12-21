@@ -27,10 +27,19 @@ def strings(values):
     return isinstance(values, list) and all(isinstance(value, str) for value in values)
 
 
+def valid_owners(item):
+    owners = item.get("ownerIds", [])
+    return strings(owners) and len(set(owners)) == len(owners)
+
+
 def valid_project(project):
     if not isinstance(project, dict):
         return False
     if not all(isinstance(project.get(key), str) for key in ("id", "name", "client", "type", "status", "color")):
+        return False
+    if not valid_owners(project):
+        return False
+    if not isinstance(project.get("confirmed", False), bool):
         return False
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", project["color"]):
         return False
@@ -74,6 +83,7 @@ def valid_task(task):
         and strings(task.get("deps"))
         and strings(task.get("deliverables"))
         and task.get("status", "未开始") in ("待更新", "待确认", "未开始", "进行中", "已完成", "done")
+        and valid_owners(task)
         and valid_delivery_attachments(task)
     )
 
@@ -184,6 +194,10 @@ def valid_payload(data):
         and valid_permissions(data.get("permissions"))
         and ("totalTimeline" not in data or valid_total_timeline(data["totalTimeline"]))
         and ("people" not in data or valid_people(data["people"]))
+        and ("people" not in data or
+             {owner for project in projects for item in [project, *project["tasks"]]
+              for owner in item.get("ownerIds", [])}
+             <= {person["id"] for person in data["people"]})
     )
 
 

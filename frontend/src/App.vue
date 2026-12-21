@@ -1,12 +1,13 @@
 <script setup>
 import { computed, onMounted, ref } from "vue"
+import ProjectOwners from "./ProjectOwners.vue"
 import ProjectSettings from "./ProjectSettings.vue"
 import TaskDelivery from "./TaskDelivery.vue"
 import AccessControl from "./AccessControl.vue"
 import WorkspaceHeader from "./WorkspaceHeader.vue"
 import { useTimeline } from "./timeline.js"
 
-const { view, start, click, change, input, submit, dblclick, keydown, focusout, exportDeliveryXlsx, exportXlsx, exportPdf, print,
+const { view, start, calendarPointerDown, saveOwners, click, change, input, submit, dblclick, keydown, focusout, exportDeliveryXlsx, exportXlsx, exportPdf, print,
   permissionModules, permissionActions, defaultPermissions, savePermissions,
   selectSettingsProject, saveProjectSettings, removeSettingsProject,
   createSettingsProject, openProjectTimeline } = useTimeline()
@@ -36,7 +37,7 @@ const projectPicker = computed(() => {
     if (!view.productionProjectId) return null
     return { id: "totalTimelineProjectSelect", label: "总TIMELINE项目", value: view.productionProjectId, options: view.productionProjects }
   }
-  return { id: "projectScope", label: "项目范围", value: view.scope, options: [{ id: "all", name: "全部项目" }, ...view.projects] }
+  return { id: "projectScope", label: "项目范围", value: view.scope, options: view.scopeOptions, filter: view.projectFilter, filters: view.projectFilters }
 })
 function downloadExcel() {
   if (view.page === "tasks") return exportDeliveryXlsx(taskDelivery.value.exportRows())
@@ -54,7 +55,7 @@ onMounted(start)
 
 <template>
 <div @click="click" @change="change" @input="input" @submit="submit" @dblclick="dblclick" @keydown="keydown" @focusout="focusout">
-<div v-if="view.ready" class="shell">
+<div v-if="view.ready" class="shell" :inert="view.movingTask" @pointerdown="calendarPointerDown">
  <aside class="sidebar">
   <div class="brand"><span class="brand-mark">TL</span><span><strong>TIMELINE STUDIO</strong><small>多项目智能排期工作台</small></span></div>
   <template v-for="group in navigation" :key="group.title">
@@ -76,7 +77,7 @@ onMounted(start)
     @remove="removeSettingsProject" />
   </div>
   <div v-else-if="view.page === 'tasks'" class="content" id="appContent">
-   <TaskDelivery ref="taskDelivery" :projects="view.deliveryProjects" :scope="view.scope" />
+   <TaskDelivery ref="taskDelivery" :projects="view.deliveryProjects" :scope="view.scope" :scope-name="view.scopeName" />
   </div>
   <div v-else-if="view.page !== 'permissions'" class="content" id="appContent" v-html="view.content"></div>
   <div v-show="view.page === 'permissions'" class="content" :id="view.page === 'permissions' ? 'appContent' : undefined">
@@ -86,6 +87,7 @@ onMounted(start)
  </main>
 </div>
 <p v-else class="content" role="status">{{ view.sync }}</p>
+<ProjectOwners v-if="view.ownerEditor" :editor="view.ownerEditor" :save="saveOwners" @close="view.ownerEditor=null" />
 <div id="overlayRoot" v-html="view.overlay"></div>
 <div class="toast" id="toast" :class="{show: view.message}" role="status">{{ view.message }}</div>
 </div>

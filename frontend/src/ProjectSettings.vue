@@ -19,6 +19,7 @@ const editable = project => ({
   client: project.client,
   type: project.type,
   status: project.status,
+  confirmed: project.confirmed === true,
   startDate: project.startDate,
   deadline: project.deadline,
   holidays: [...project.holidays],
@@ -106,6 +107,13 @@ defineExpose({ hasChanges: () => dirty.value })
               <label class="field wide">项目名称<input id="settingName" v-model="draft.name" name="projectName" required type="text" placeholder="输入项目名称" @input="$event.target.setCustomValidity('')"></label>
               <label class="field">客户 / 品牌<input id="settingClient" v-model="draft.client" type="text" placeholder="输入客户或品牌"></label>
               <label class="field">项目类型<input id="settingType" v-model="draft.type" type="text" placeholder="输入项目类型"></label>
+              <label class="field">
+                确认状态
+                <select id="settingConfirmed" v-model="draft.confirmed">
+                  <option :value="false">未确认项目</option>
+                  <option :value="true">确认项目</option>
+                </select>
+              </label>
               <label class="field">
                 <span class="settings-status-label"><i class="settings-status-dot" :class="{ pending: draft.status === '待启动', done: draft.status === '已完成' }" aria-hidden="true"></i>项目状态</span>
                 <select id="settingStatus" v-model="draft.status">
