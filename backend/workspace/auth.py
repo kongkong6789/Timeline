@@ -315,3 +315,46 @@ def auth_account(request, account_id):
         account.sessions.exclude(token_hash=token_hash(request.COOKIES.get(COOKIE, ""))).delete()
     account.save()
     return JsonResponse({"account": public_account(account)})
+
+
+def generate_reset_code(account):
+    code = secrets.token_hex(12)
+    account.reset_digest = token_hash(account.password_hash + code)
+    account.reset_until = timezone.now() + timedelta(minutes=15)
+    account.save(update_fields=["reset_digest", "reset_until"])
+    return code
+
+
+@require_http_methods(["POST"])
+@transaction.atomic
+def issue_reset(request, account_id):
+    _, error = require_admin(request)
+    if error:
+        return error
+    account = Account.objects.select_for_update().filter(pk=account_id, active=True).first()
+    if not account:
+        return JsonResponse({"error": "账号不存在或已停用。"}, status=404)
+    return JsonResponse({"code": generate_reset_code(account)}, headers={"Cache-Control": "no-store"})
+
+
+@require_http_methods(["POST"])
+@transaction.atomic
+def reset_password(request):
+    data = read_json(request) or {}
+    username, code, password = (data.get(k) for k in ("username", "code", "password"))
+    invalid = JsonResponse({"error": "账号或重置码有误，或重置码已过期。"}, status=400)
+    if not valid_username(username) or not isinstance(code, str) or len(code) != 24:
+        return invalid
+    if not valid_password(password):
+        return JsonResponse({"error": "新密码需为 6 至 72 位。"}, status=400)
+    account = Account.objects.select_for_update().filter(username=username.strip(), active=True).first()
+    if not account or not account.reset_until or account.reset_until <= timezone.now():
+        return invalid
+    if not secrets.compare_digest(account.reset_digest, token_hash(account.password_hash + code)):
+        return invalid
+    account.password_hash = make_password(password)
+    account.reset_digest = ""
+    account.reset_until = None
+    account.save(update_fields=["password_hash", "reset_digest", "reset_until"])
+    account.sessions.all().delete()
+    return JsonResponse({"ok": True})

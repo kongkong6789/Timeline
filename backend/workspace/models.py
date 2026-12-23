@@ -1,6 +1,6 @@
 import uuid
 
-from django.db import models
+from django.db import models, transaction
 
 
 class Workspace(models.Model):
@@ -9,6 +9,13 @@ class Workspace(models.Model):
     permissions = models.JSONField(default=dict)
     total_timeline = models.JSONField(default=list)
     people = models.JSONField(default=list)
+
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        previous = Workspace.objects.select_for_update().filter(pk=self.pk).first() if self.pk else None
+        super().save(*args, **kwargs)
+        record_changes(previous, self)
 
 
 class DeliveryAttachment(models.Model):
@@ -20,6 +27,8 @@ class DeliveryAttachment(models.Model):
 class Account(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     username = models.CharField(max_length=32, unique=True)
+    reset_digest = models.CharField(max_length=64, blank=True, default="")
+    reset_until = models.DateTimeField(null=True, blank=True)
     password_hash = models.CharField(max_length=128)
     display_name = models.CharField(max_length=80)
     person_id = models.CharField(max_length=64, blank=True, default="")
@@ -32,3 +41,32 @@ class LoginSession(models.Model):
     token_hash = models.CharField(max_length=64, unique=True)
     account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="sessions")
     expires_at = models.DateTimeField()
+
+class ReminderSent(models.Model):
+    day = models.DateField()
+    fingerprint = models.CharField(max_length=64)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["day", "fingerprint"], name="daily_delivery_notice")]
+
+class TimelineVersion(models.Model):
+    kind = models.CharField(max_length=16)
+    project_key = models.TextField()
+    revision = models.PositiveIntegerField()
+    created = models.DateTimeField(auto_now_add=True)
+    snapshot = models.JSONField()
+    files = models.ManyToManyField(DeliveryAttachment, related_name="versions")
+
+
+def record_changes(before, after):
+    for kind in ("projects", "total_timeline"):
+        previous = {p["id"]: p for p in getattr(before, kind, [])}
+        for project in getattr(after, kind):
+            if project == previous.get(project["id"]):
+                continue
+            version = TimelineVersion.objects.create(
+                kind=kind, project_key=project["id"], revision=after.revision, snapshot=project)
+            if kind == "projects":
+                ids = [f["id"] for t in project["tasks"] for f in t.get("deliveryAttachments", []) if f.get("id")]
+                if ids:
+                    version.files.add(*ids)

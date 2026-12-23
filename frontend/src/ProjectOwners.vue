@@ -44,7 +44,7 @@ async function submit() {
       <p v-if="error" role="alert">{{ error }}</p>
       <footer>
         <button type="button" class="btn-line" :disabled="saving" @click="emit('close')">取消</button>
-        <button type="submit" class="btn" :disabled="saving">{{ saving ? '保存中…' : '保存修改' }}</button>
+        <button type="submit" class="btn" :disabled="saving">{{ saving ? '保存中…' : editor.taskId ? '确认选择' : '保存修改' }}</button>
       </footer>
     </form>
   </dialog>

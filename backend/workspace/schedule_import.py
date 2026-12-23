@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from django.db import transaction
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from .deliverables import suggested_deliverables
 from .models import Workspace
 from .views import SEED, valid_date
 
@@ -159,7 +160,7 @@ def build_project(schedule):
             "id": key, "name": task.name, "phase": task.phase, "role": task.role,
             "manualStart": task.earliest_start.isoformat() if task.earliest_start else None,
             "duration": task.duration, "headcount": task.headcount, "intensity": task.intensity,
-            "deps": task.depends_on, "deliverables": task.deliverables, "note": note,
+            "deps": task.depends_on, "deliverables": task.deliverables or suggested_deliverables(task.name), "note": note,
             "start": start.isoformat(), "end": end.isoformat(),
             **({"milestone": task.milestone} if task.milestone is not None else {}),
             "personDays": 0 if task.role == "client" else float(days.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)),

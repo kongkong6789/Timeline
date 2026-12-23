@@ -9,7 +9,7 @@ defineProps({
   mineOnly: Boolean,
   showMine: Boolean,
 })
-const emit = defineEmits(['settings-change', 'excel', 'pdf', 'print', 'toggle-mine'])
+const emit = defineEmits(['history', 'settings-change', 'excel', 'pdf', 'print', 'toggle-mine'])
 const root = ref(null)
 function closeOnOutside(event) {
   if (root.value && !root.value.contains(event.target)) {
@@ -105,6 +105,10 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
+        <button type="button" class="btn-line toolbar-action toolbar-action-labeled" aria-label="历史版本" title="历史版本" @click="emit('history')">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>
+          <span>历史版本</span>
+        </button>
       </div>
     </div>
 

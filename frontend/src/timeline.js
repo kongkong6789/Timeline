@@ -98,7 +98,7 @@ const permissionModules = [
  {id:"calendar",name:"项目 TIMELINE",desc:"查看月历与自定义日期范围"},
  {id:"projects",name:"项目列表",desc:"查看和维护项目档案"},
  {id:"tasks",name:"任务与交付物",desc:"查看、创建和维护任务"},
- {id:"projectSettings",name:"项目设置",desc:"项目基本信息与非工作日"},
+ {id:"projectSettings",name:"项目资料",desc:"项目基本信息与非工作日"},
  {id:"permissions",name:"权限管理",desc:"成员、角色与权限配置"}
 ];
 const permissionActions = [
@@ -280,6 +280,7 @@ function openProjectTimeline(id){
 }
 const clean = html => DOMPurify.sanitize(html);
 function render(){
+ if(state.page==="settings")state.page="projects";
  recalcAll();
  view.page=state.page;
  view.mineOnly=state.mineOnly;
@@ -295,10 +296,8 @@ function render(){
  view.productionProjectId=state.page==="production"?total.current()?.id||"":"";
  view.productionProjects=view.productionProjectId?total.getProjects().map(({id,name})=>({id,name})):[];
  const pages={people:people.page,production:total.page,calendar:pageCalendar,projects:pageProjects};
- const settingsProject=state.page==="settings"&&(getProject(state.settingsProjectId)||state.projects[0]);
- view.settingsProject=settingsProject?{...settingsProject}:null;
  view.deliveryProjects=state.page==="tasks"?deliveryProjects():[];
- view.content=["settings","tasks","permissions"].includes(state.page)?"":clean((pages[state.page]||pageCalendar)());
+ view.content=["tasks","permissions"].includes(state.page)?"":clean((pages[state.page]||pageCalendar)());
  renderOverlay();
 }
 function pageTitle(title,sub,actions=""){
@@ -367,7 +366,7 @@ function pageCalendar(selectedProject=null){
   </div>
   ${rangeControls}
   ${state.mineOnly?`<div class="callout">${!state.personId?"当前账号还没有对应的团队成员，请管理员在人员管理中完善资料后再查看负责节点。":inRange.length?`正在只看 ${esc(state.accountName||"我")} 负责的节点。`:`正在只看 ${esc(state.accountName||"我")} 负责的节点。当前范围里还没有分配给你的节点，可在任务详情里指定负责人。`}</div>`:""}
-  ${!projects.length?'<div class="empty">当前范围暂无项目，可在「项目设置」中修改确认状态。</div>':""}
+  ${!projects.length?'<div class="empty">当前范围暂无项目，可在「项目列表」中修改确认状态。</div>':""}
   <div class="calendar-scroll calendar-reference-scroll">
    <div class="calendar-grid calendar-reference-grid ${project?"single-project-calendar":"all-projects-calendar"}">${calendarMarkup}</div>
   </div>
@@ -569,8 +568,17 @@ function taskDeliveryConfirmed(task){
  const deliverables=task.deliverables||[];
  return !deliverables.length||deliverables.every(name=>files.some(file=>file.item===name));
 }
+const snapshotKey=Symbol("snapshot");
+function historyCalendar(project){
+ const tasks=project.tasks.map(t=>({...t,projectId:project.id,[snapshotKey]:project}));
+ const [start,end]=projectDateRange(project);
+ const markup=renderCalendarRange(start,end,tasks,true,[project]);
+ return clean(markup.replaceAll('data-action="open-task"','data-history-task="true"')
+  .replaceAll('data-action="open-day"','data-history-day="true"')
+  .replaceAll('查看这一天全部人员的任务','查看当日历史节点'));
+}
 function rawSpanWorkdays(task){
- const holidays=getProject(task.projectId)?.holidays||[];
+ const holidays=(task[snapshotKey]||getProject(task.projectId))?.holidays||[];
  const days=[];
  for(let day=task.start;day<=task.end;day=addDays(day,1)){
   if(isWorkday(day,holidays))days.push(day);
@@ -589,12 +597,12 @@ function sameAcceptanceWork(work,acceptance){
  return !!workId&&!!acceptanceId&&(acceptanceId.startsWith(workId+"-")||workId.startsWith(acceptanceId+"-"));
 }
 function acceptanceDaysFor(task){
- const project=getProject(task.projectId);
+ const project=task[snapshotKey]||getProject(task.projectId);
  const days=new Set();
  if(!project||isAcceptanceNode(task))return days;
  for(const other of project.tasks||[]){
   if(!isAcceptanceNode(other)||!sameAcceptanceWork(task,other))continue;
-  days.add(rawSpanWorkdays({...other,projectId:project.id})[0]);
+  days.add(rawSpanWorkdays({...other,projectId:project.id,[snapshotKey]:project})[0]);
  }
  return days;
 }
@@ -729,7 +737,7 @@ function weekShadeHtml(weekStart,days,holidays){
  return cells.join("");
 }
 function renderCalendarTaskBar(seg,multi=state.activeProjectId==="all"){
- const t=seg.t,p=getProject(t.projectId),phase=phaseBy(t.phase,p),color=phase.color;
+ const t=seg.t,p=t[snapshotKey]||getProject(t.projectId),phase=phaseBy(t.phase,p),color=phase.color;
  const label=multi?`${p?.name||"项目"} · ${phase.name}`:"";
  const milestone=isMilestoneTask(t);
  const confirmed=taskDeliveryConfirmed(t);
@@ -802,11 +810,11 @@ function dateCellClasses(ds,project=null,base=""){
  return classes.filter(Boolean).join(" ");
 }
 
-function renderCalendarRange(start,end,tasks,completeProject=false){
+function renderCalendarRange(start,end,tasks,completeProject=false,scope=visibleProjects()){
  const total=diff(start,end)+1;
  if(total<1||(!completeProject&&total>366))return '<div class="empty">自定义日期范围请控制在 366 天以内，建议缩小日期范围查看。</div>';
  // 节假日来自当前筛选出的项目（多项目时取并集）
- const holidays=[...new Set(visibleProjects().flatMap(p=>p.holidays||[]))];
+ const holidays=[...new Set(scope.flatMap(p=>p.holidays||[]))];
  const project={holidays};
  // 日期排列按周网格：第一列＝星期日（对齐项目单的周表样式）
  const gridStart=calendarWeekStart(start);            // 含 start 的那一周的星期日
@@ -910,8 +918,14 @@ function ownerButton(project){
 async function saveOwners(ids){
  const editor=view.ownerEditor;
  const project=getProject(editor.id);
- const draft=state.selectedTask?.draft?.id===editor.taskId?state.selectedTask.draft:null;
- const target=editor.taskId?(project.tasks.find(task=>task.id===editor.taskId)||draft):project;
+ if(editor.taskId && state.selectedTask?.taskId===editor.taskId){
+  state.selectedTask.pendingOwners=[...ids];
+  view.ownerEditor=null;
+  const button=$("#editTaskOwners");
+  if(button)button.innerHTML=ownerSummary({ownerIds:ids})+'<span class="task-owners-chevron" aria-hidden="true">⌄</span>';
+  return;
+ }
+ const target=editor.taskId?project.tasks.find(task=>task.id===editor.taskId):project;
  if(!target)throw new Error("未找到要保存负责人的任务");
  const previous=target.ownerIds;
  target.ownerIds=[...ids];
@@ -924,11 +938,19 @@ async function saveOwners(ids){
   throw new Error("负责人保存失败，请刷新后重试");
  }
  view.ownerEditor=null;
- if(state.selectedTask&&editor.taskId===state.selectedTask.taskId&&$("#editTaskOwners")){
-  const button=$("#editTaskOwners");
-  button.innerHTML=`${ownerSummary(target)}<span class="task-owners-chevron" aria-hidden="true">⌄</span>`;
- }else render();
+ render();
  toast(editor.taskId?"任务负责人已更新":"项目负责人已更新");
+}
+function projectStatuses(p){
+ const confirmed=p.confirmed===true;
+ const tone={"进行中":"is-active","待启动":"is-pending","已完成":"is-done"}[p.status]||"is-other";
+ return `<div class="card-statuses">
+  <select class="portfolio-status ${confirmed?"is-done":""}" data-project-field="confirmed" data-id="${esc(p.id)}" aria-label="${esc(p.name)} 确认状态">
+   <option value="yes" ${confirmed?"selected":""}>确认项目</option><option value="no" ${confirmed?"":"selected"}>未确认项目</option>
+  </select>
+  <select class="portfolio-status ${tone}" data-project-field="status" data-id="${esc(p.id)}" aria-label="${esc(p.name)} 项目状态">
+   ${[...new Set(["待启动","进行中","已完成",p.status])].map(x=>`<option ${x===p.status?"selected":""}>${esc(x)}</option>`).join("")}
+  </select></div>`;
 }
 function pageProjects(){
  const q=state.projectSearch.trim().toLowerCase(),status=state.projectStatusFilter||"all";
@@ -940,12 +962,12 @@ function pageProjects(){
  `<div class="stats portfolio-stats">${totals.map(x=>`<div class="stat portfolio-stat" style="--accent:${x.color}"><div><span>${x.name}</span><strong>${x.value}</strong><small>${x.desc}</small></div><i class="portfolio-stat-icon">${projectCardIcon(x.icon)}</i></div>`).join("")}</div>
  <section class="panel portfolio-panel"><div class="portfolio-header"><div><div class="portfolio-title"><h2>全部项目</h2><span class="portfolio-count">${list.length} / ${state.projects.length}</span></div><p>选择项目进入单项目 TIMELINE，查看和维护具体排期。</p></div><div class="portfolio-filters"><label class="portfolio-search">${projectCardIcon('search')}<input id="projectSearch" type="text" aria-label="搜索项目" placeholder="搜索项目 / 品牌 / 类型" value="${esc(state.projectSearch)}"></label><select id="projectStatusFilter" aria-label="按项目状态筛选">${[["all","全部状态"],["进行中","进行中"],["待启动","待启动"],["已完成","已完成"]].map(([v,n])=>`<option value="${v}" ${v===status?"selected":""}>${n}</option>`).join("")}</select></div></div>
  <div class="project-grid portfolio-grid">${list.map(p=>{const m=projectMetrics(p),done=p.tasks.filter(t=>projectTaskStatus(t)==="已完成").length,pct=Math.min(100,Math.round(done/Math.max(1,p.tasks.length)*100));const color=/^#[0-9a-fA-F]{6}$/.test(p.color||"")?p.color:"#0f766e";const icon=/平面|拍摄|摄影/.test(p.type)?"camera":/设计|电商/.test(p.type)?"design":/视频|影视/.test(p.type)?"video":"folder";return `<article class="project-card portfolio-card" style="--accent:${color}">
-  <div class="portfolio-card-top"><span class="portfolio-project-icon">${projectCardIcon(icon)}</span><span class="portfolio-status ${p.status==="进行中"?"is-active":p.status==="待启动"?"is-pending":p.status==="已完成"?"is-done":"is-other"}"><i></i>${esc(p.status)}</span></div>
+  <div class="portfolio-card-top"><span class="portfolio-project-icon">${projectCardIcon(icon)}</span>${projectStatuses(p)}</div>
   <div class="portfolio-identity"><h3 title="${esc(p.name)}">${esc(p.name)}</h3><p title="${esc(p.client)} · ${esc(p.type)}">${esc(p.client)} <span>·</span> ${esc(p.type)}</p>${ownerButton(p)}</div>
   <div class="portfolio-metrics"><div><span>任务数量</span><strong>${p.tasks.length}<small> 个</small></strong></div><div><span>预计投入</span><strong>${m.personDays.toFixed(1)}<small> 人天</small></strong></div></div>
   <div class="portfolio-dates">${projectCardIcon('calendar')}<div><span>启动日期</span><strong>${esc(p.startDate)}</strong></div><span class="portfolio-date-arrow">→</span><div><span>计划交付</span><strong>${esc(p.deadline)}</strong></div></div>
   <div class="portfolio-progress-area"><div class="portfolio-progress-label"><span>任务完成进度 <small>${done}/${p.tasks.length}</small></span><strong>${pct}%</strong></div><div class="project-progress" role="progressbar" aria-label="任务完成进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><b style="width:${pct}%"></b></div></div>
-  <div class="portfolio-card-actions"><button class="portfolio-open" data-action="select-project" data-id="${esc(p.id)}">${projectCardIcon('calendar')}查看 TIMELINE${projectCardIcon('arrow')}</button><button class="portfolio-settings" data-action="settings-project" data-id="${esc(p.id)}">${projectCardIcon('settings')}<span>设置</span></button></div>
+  <div class="portfolio-card-actions"><button class="portfolio-open" data-action="select-project" data-id="${esc(p.id)}">${projectCardIcon('calendar')}查看 TIMELINE${projectCardIcon('arrow')}</button><button class="portfolio-settings" data-action="edit-project" data-id="${esc(p.id)}">${projectCardIcon('settings')}<span>编辑</span></button></div>
  </article>`;}).join("")||'<div class="empty portfolio-empty">没有匹配的项目，请调整搜索词或状态筛选。</div>'}</div></section></div>`;
 }
 function deliveryProjects(){
@@ -1035,7 +1057,7 @@ function taskDetail(p,t){
      <div class="form-grid">
       ${creating?`<label class="field task-wide">所属项目<select id="deliveryTaskProject">${state.projects.map(project=>`<option value="${esc(project.id)}" ${project.id===p.id?"selected":""}>${esc(project.name)}</option>`).join("")}</select></label>`:""}
       <label class="field">工期（工作日）<span class="task-unit"><input id="editTaskDuration" type="number" min="1" max="180" value="${t.duration}"><span>工作日</span></span></label>
-      <div class="field">负责人<button type="button" class="task-owners-pick" id="editTaskOwners" data-action="edit-task-owners" data-project="${esc(p.id)}" data-id="${esc(t.id)}">${ownerSummary(t)}<span class="task-owners-chevron" aria-hidden="true">⌄</span></button></div>
+      <div class="field">负责人<button type="button" class="task-owners-pick" id="editTaskOwners" data-action="edit-task-owners" data-project="${esc(p.id)}" data-id="${esc(t.id)}">${ownerSummary({ownerIds:state.selectedTask?.pendingOwners??t.ownerIds})}<span class="task-owners-chevron" aria-hidden="true">⌄</span></button></div>
      </div>
     </section>
     <section class="task-detail-section">
@@ -1114,8 +1136,8 @@ function addTask(startDate=state.calendarFocusDate||`${state.calendarMonth}-01`)
  const p=getProject(state.activeProjectId);
  if(!p){toast("请先创建或选择项目");return;}
  const id="TASK-"+Date.now();
- p.tasks.push({id,name:"新建任务",phase:p.phases?.[0]?.id||"develop",role:"producer",manualStart:startDate||p.startDate,duration:2,headcount:1,intensity:1,deps:[],deliverables:[],note:""});
- recalcProject(p);state.selectedTask={projectId:p.id,taskId:id};saveState();renderOverlay();nextTick(editTaskTitle);
+ const draft={id,name:"新建任务",phase:p.phases?.[0]?.id||"develop",role:"producer",manualStart:startDate||p.startDate,duration:2,headcount:1,intensity:1,deps:[],deliverables:[],note:""};
+ recalcProject({...p,tasks:[...p.tasks.map(task=>({...task})),draft]});state.selectedTask={projectId:p.id,taskId:id,draft};renderOverlay();nextTick(editTaskTitle);
 }
 function addDeliveryTask(){
  clearDeliveryDraft();
@@ -1140,7 +1162,7 @@ function deliveryItems(){
 function renderDeliverableAttachments(){
  const container=$("#editTaskAttachments");
  if(!container)return;
- const stored=new Map((selectedDeliveryTask()?.deliveryAttachments||[]).map(entry=>[entry.item,entry]));
+ const stored=deliveryDraft;
  container.innerHTML=clean(deliverableItems.map(item=>{
   const picked=deliveryFiles.get(item),saved=removedDeliveries.has(item)?null:stored.get(item);
   const name=picked?.name||saved?.name;
@@ -1148,7 +1170,7 @@ function renderDeliverableAttachments(){
   return `<div class="task-delivery-attachment">
    <span class="task-attachment-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H6V4a1 1 0 0 1 1-1zM14 3v5h4M9 12h6m-6 4h6"/></svg></span>
    <div class="task-attachment-info">
-    <div class="task-attachment-heading"><strong>${esc(item)}</strong><span class="task-attachment-status ${picked?"is-pending":saved?"is-ready":""}">${picked?"待保存":saved?"已上传":"未上传"}</span></div>
+    <div class="task-attachment-heading"><button type="button" class="delivery-rename" data-action="rename-delivery" data-item="${esc(item)}" title="编辑交付物名称"><strong>${esc(item)}</strong> <span aria-hidden="true">✎</span></button><span class="task-attachment-status ${picked?"is-pending":saved?"is-ready":""}">${picked?"待保存":saved?"已上传":"未上传"}</span></div>
     ${name?`<div class="task-attachment-file">${extension?`<span class="task-attachment-format">${esc(extension)}</span>`:""}${picked?`<small>${esc(name)}</small>`:`<a href="/api/workspace/attachments/${esc(saved.id)}/" download>${esc(name)}</a>`}</div>`:""}
    </div>
    <div class="task-attachment-actions">
@@ -1203,7 +1225,52 @@ function commitDeliverable(input,row){
  row.remove();
  renderDeliverableAttachments();
 }
+let deliveryDraft=new Map();
+function editDeliveryName(button){
+ const item=button.dataset.item;
+ const input=document.createElement("input");
+ input.className="delivery-name-input";
+ input.setAttribute("aria-label","交付物名称");
+ input.value=item;
+ button.hidden=true;
+ button.after(input);
+ input.addEventListener("keydown",event=>{
+  if(event.isComposing||!["Escape","Enter"].includes(event.key))return;
+  event.preventDefault();
+  event.stopPropagation();
+  if(event.key==="Escape")input.value=item;
+  input.blur();
+ });
+ input.addEventListener("blur",()=>{
+  const name=input.value.trim();
+  input.remove();
+  button.hidden=false;
+  if(name===item)return;
+  if(!name||deliverableItems.includes(name)){
+   toast(!name?"交付物名称不能为空":"已存在同名交付物");
+   return;
+  }
+  deliverableItems[deliverableItems.indexOf(item)]=name;
+  for(const map of [deliveryDraft,deliveryFiles]){
+   if(map.has(item))map.set(name,map.get(item));
+   else map.delete(name);
+   map.delete(item);
+  }
+  removedDeliveries.delete(name);
+  if(removedDeliveries.delete(item))removedDeliveries.add(name);
+  button.querySelector("strong").textContent=name;
+  const row=button.closest(".task-delivery-attachment");
+  for(const el of row.querySelectorAll("[data-item],[data-delivery-file]")){
+   if(el.hasAttribute("data-item"))el.dataset.item=name;
+   else el.dataset.deliveryFile=name;
+   if(el.ariaLabel)el.ariaLabel=el.ariaLabel.replace(item,()=>name);
+  }
+ },{once:true});
+ input.focus();
+ input.select();
+}
 function renderDeliverableRows(items){
+ deliveryDraft=new Map((selectedDeliveryTask()?.deliveryAttachments||[]).map(entry=>[entry.item,entry]));
  deliverableItems=Array.from(new Set((items||[]).map(item=>String(item).trim()).filter(Boolean)));
  const list=$("#editTaskDeliverables");
  if(list)list.replaceChildren();
@@ -1225,22 +1292,37 @@ async function saveTaskWithDeliveries(element){
  const files=[],attachments=[];
  for(const item of changes.deliverables){
   const file=deliveryFiles.get(item);
-  const old=(task.deliveryAttachments||[]).find(entry=>entry.item===item);
+  const old=deliveryDraft.get(item);
   if(file){
    const id=crypto.randomUUID();
    files.push([id,file]);
    attachments.push({id,item,name:file.name});
-  }else if(old&&!removedDeliveries.has(item))attachments.push(old);
+  }else if(old&&!removedDeliveries.has(item))attachments.push({...old,item});
  }
  if(files.reduce((sum,[,file])=>sum+file.size,0)>50*1024*1024){toast("一次保存的附件不能超过 50 MB");return;}
  const manual=state.selectedTask.statusEdited;
  const tasks=project.tasks;
  const draft=state.selectedTask.draft;
  const updated={...task,...changes,deliveryAttachments:attachments};
+ if(state.selectedTask.pendingOwners)updated.ownerIds=state.selectedTask.pendingOwners;
+ if(!updated.ownerIds?.length && !task.ownerIds)delete updated.ownerIds;
+ if(!attachments.length && !task.deliveryAttachments)delete updated.deliveryAttachments;
  project.tasks=tasks.map(item=>item===task?updated:{...item});
  if(draft)project.tasks.push(updated);
  recalcProject(project);
  applyTaskStatus(updated,task,manual);
+ if(!draft && !manual && savedTaskStatus(task)===updated.status){
+  if(task.status===undefined)delete updated.status;
+  else updated.status=task.status;
+ }
+ if(!draft && JSON.stringify(updated)===JSON.stringify(task)){
+  project.tasks=tasks;
+  clearDeliveryDraft();
+  state.selectedTask=null;
+  renderOverlay();
+  toast("没有需要保存的修改");
+  return;
+ }
  savingTask=true;
  const drawer=$("#overlayRoot .task-detail");
  if(drawer)drawer.inert=true;
@@ -1337,7 +1419,7 @@ async function exportPdf(){
   }catch(error){console.error(error);toast("PDF 下载失败，请重试");}
   return;
  }
- const project=state.page==="settings"?getProject(view.settingsProject?.id):null;
+ const project=null;
  const filename=timelineFilename(project?.name);
  const markup=clean(pageCalendar(project));
  toast("正在生成 PDF…");
@@ -1351,10 +1433,6 @@ async function exportPdf(){
  }
 }
 async function exportXlsx(){
- if(state.page==="settings"){
-  await exportProjectSettings(view.settingsProject?.id);
-  return;
- }
  if(state.page==="production"){
   const table=$("#appContent .production-table");
   const details=total.exportDetails();
@@ -1412,6 +1490,11 @@ function applyMcpWrite(payload){
  }
  if(Array.isArray(payload.tasks)){
   const incoming=payload.tasks.map((task,index)=>normalizeTask(task,index,p));
+  for(const task of incoming){
+   if(!task.deliverables.some(item=>String(item).trim())){
+    task.deliverables=[task.name+(/审核|确认|会议|验收|反馈/.test(task.name)?"记录":"成果文件")];
+   }
+  }
   if((payload.mode||"replace")==="append"){
    const ids=new Set(p.tasks.map(t=>t.id));incoming.forEach(t=>{if(!ids.has(t.id)){p.tasks.push(t);ids.add(t.id);}});
   }else p.tasks=incoming;
@@ -1452,7 +1535,7 @@ function onAction(e){
  if(a==="edit-task-owners"){
   const project=getProject(el.dataset.project);
   const task=project?.tasks.find(item=>item.id===el.dataset.id)||(state.selectedTask?.draft?.id===el.dataset.id?state.selectedTask.draft:null);
-  if(task)view.ownerEditor={id:el.dataset.project,taskId:task.id,name:task.name,ids:task.ownerIds||[],people:people.all()};
+  if(task)view.ownerEditor={id:el.dataset.project,taskId:task.id,name:task.name,ids:state.selectedTask?.pendingOwners??task.ownerIds??[],people:people.all()};
   return;
  }
  if(a==="edit-owners"){
@@ -1464,7 +1547,7 @@ function onAction(e){
  if(a==="close-modal"){state.modal=null;renderOverlay();return;}
  if(a==="create-project"){createProjectFromForm();return;}
  if(a==="select-project"){openProjectTimeline(el.dataset.id);return;}
- if(a==="settings-project"){state.settingsProjectId=el.dataset.id;state.page="settings";saveState();render();return;}
+ if(a==="edit-project"){view.editingProject=getProject(el.dataset.id);return;}
  if(a==="calendar-month-mode"){
   state.calendarViewMode="month";saveState();render();return;
  }
@@ -1525,6 +1608,7 @@ function onAction(e){
  if(a==="open-task"){openTask(el.dataset.project,el.dataset.id);return;}
  if(savingTask&&["close-drawer","delete-task","save-task"].includes(a))return;
  if(a==="close-drawer"){clearDeliveryDraft();state.selectedTask=null;renderOverlay();return;}
+ if(a==="rename-delivery"){editDeliveryName(el);return;}
  if(a==="add-deliverable"){addDeliverable();return;}
  if(a==="remove-deliverable"){
   const row=el.closest(".deliverable-row");
@@ -1549,13 +1633,8 @@ function onAction(e){
   const p=getProject(el.dataset.project);if(!p)return;p.tasks=p.tasks.filter(t=>t.id!==el.dataset.id);p.tasks.forEach(t=>t.deps=(t.deps||[]).filter(id=>id!==el.dataset.id));state.selectedTask=null;recalcProject(p);saveState();render();toast("任务已删除");return;
  }
 }
-function selectSettingsProject(id){
- if(!getProject(id))return;
- state.settingsProjectId=id;
- saveState();
- render();
-}
 function saveProjectSettings(id,changes){
+ view.editingProject=null;
  const project=getProject(id);
  if(!project)return;
  Object.assign(project,changes);
@@ -1563,9 +1642,10 @@ function saveProjectSettings(id,changes){
  recalcProject(project);
  saveState();
  render();
- flush().then(()=>toast("项目设置已保存")).catch(()=>toast("项目设置尚未写入数据库"));
+ flush().then(()=>toast("项目已更新")).catch(()=>toast("项目修改未保存，请刷新后重试"));
 }
 function removeSettingsProject(id){
+ view.editingProject=null;
  state.projects=state.projects.filter(project=>project.id!==id);
  if(state.activeProjectId===id)state.activeProjectId="all";
  state.settingsProjectId=state.projects[0]?.id||"";
@@ -1573,29 +1653,16 @@ function removeSettingsProject(id){
  saveState();
  render();
 }
-async function exportProjectSettings(id){
- const project=getProject(id);
- if(!project)return;
- try{
-  await flush();
-  if(view.sync.startsWith("保存失败"))throw new Error(view.sync);
-  const {downloadProjectSettings}=await import("./project-settings-xlsx.js");
-  await downloadProjectSettings(project,timelineFilename(project.name),task=>phaseBy(task.phase,project)?.name,task=>roleBy(task.role).name);
-  toast("项目 Excel 已导出");
- }catch(error){
-  console.error(error);
-  toast("项目 Excel 导出失败");
- }
-}
-function createSettingsProject(){
- state.modal="project";
- renderOverlay();
-}
 function click(e){
  onAction(e);
- const nav=e.target.closest("[data-page]");if(nav){state.page=nav.dataset.page;if(state.page==="settings"&&!getProject(state.settingsProjectId))state.settingsProjectId=state.projects[0]?.id||"";saveState();render();}
+ const nav=e.target.closest("[data-page]");if(nav){state.page=nav.dataset.page;saveState();render();}
 }
 function change(e){
+ const field=e.target.dataset.projectField;
+ if(field==="confirmed"||field==="status"){
+  saveProjectSettings(e.target.dataset.id,{[field]:field==="confirmed"?e.target.value==="yes":e.target.value});
+  return;
+ }
  const item=e.target.dataset.deliveryFile;
  if(item!==undefined){
   const file=e.target.files?.[0];
@@ -1696,5 +1763,5 @@ function keydown(e){
   return;
  }
  if(state.page==="people")people.keydown(e);else total.keydown(e);}
-return {view,start,setSession,toggleMineOnly,calendarPointerDown,saveOwners,permissionModules,permissionActions,defaultPermissions:makeDefaultPermissions(),savePermissions,selectSettingsProject,saveProjectSettings,removeSettingsProject,createSettingsProject,openProjectTimeline,click,change,input,submit,dblclick,keydown,focusout:total.focusout,exportDeliveryXlsx,exportXlsx,exportPdf,print:printTimeline};
+return {historyCalendar,view,start,setSession,toggleMineOnly,calendarPointerDown,saveOwners,permissionModules,permissionActions,defaultPermissions:makeDefaultPermissions(),savePermissions,saveProjectSettings,removeSettingsProject,openProjectTimeline,click,change,input,submit,dblclick,keydown,focusout:total.focusout,exportDeliveryXlsx,exportXlsx,exportPdf,print:printTimeline};
 }

@@ -1,4 +1,4 @@
-import { createAccount, deleteAccount, listAccounts, updateAccount } from './auth.js'
+import { issueReset, createAccount, deleteAccount, listAccounts, updateAccount } from './auth.js'
 
 const iconPaths = {
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9M16 3.2a4 4 0 0 1 0 7.6"/><circle cx="9" cy="7" r="4"/>',
@@ -157,6 +157,7 @@ export function usePeople({ $, esc, render, renderOverlay, refresh, saveState, f
           <option value="admin" ${account?.role === 'admin' ? 'selected' : ''}>管理员</option>
         </select>
       </label>
+      ${account?.active ? `<div><button class="people-secondary" type="button" data-action="people-reset-code" data-id="${esc(account.id)}">生成密码重置码</button><output style="display:block;overflow-wrap:anywhere;user-select:text"></output></div>` : ''}
       <label class="people-check"><input id="peopleActive" type="checkbox" ${account?.active === false ? '' : 'checked'}>允许登录</label>
     </div>`
   }
@@ -182,6 +183,7 @@ export function usePeople({ $, esc, render, renderOverlay, refresh, saveState, f
           <label class="field">职位（中文）<input id="peopleTitle" type="text" required maxlength="200" placeholder="例如：视频剪辑师" value="${esc(title)}"></label>
           <label class="field">职位（英文，可选）<input id="peopleEnglish" type="text" maxlength="160" placeholder="例如：Video Editor" value="${esc(english)}"></label>
           <label class="field">所属部门<input id="peopleGroup" type="text" maxlength="100" list="peopleGroups" placeholder="选择或输入部门" value="${esc(person?.department || '')}"></label>
+          <label class="field">企业微信 UserID（选填）<input id="peopleWecom" maxlength="64" placeholder="用于群内 @ 提醒，请填写成员账号" value="${esc(person?.wecomId || '')}"></label>
           <datalist id="peopleGroups">${groups().filter(group => group !== '未分组').map(group => option(group, group)).join('')}</datalist>
           ${accountFields(person)}
         </div>
@@ -247,7 +249,14 @@ export function usePeople({ $, esc, render, renderOverlay, refresh, saveState, f
   }
 
   function action(name, element) {
-    if (name === 'people-filter') {
+    if (name === 'people-reset-code') {
+      element.disabled = true
+      const output = element.nextElementSibling
+      output.textContent = ''
+      issueReset(element.dataset.id).then(({code}) => {
+        output.textContent = code + '（15 分钟内有效，核实身份后请私发本人）'
+      }).catch(err => toast(err.message)).finally(() => { element.disabled = false })
+    } else if (name === 'people-filter') {
       department = element.dataset.group || ''
       updatePage(tabs => tabs?.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true}))
     } else if (name === 'people-open' || name === 'people-delete') {
@@ -306,9 +315,18 @@ export function usePeople({ $, esc, render, renderOverlay, refresh, saveState, f
       title: $('#peopleTitle').value.trim(),
       titleEnglish: $('#peopleEnglish').value.trim(),
       department: $('#peopleGroup').value.trim(),
+      wecomId: $('#peopleWecom').value.trim(),
     }
     if (!person.name || !person.title) {
       toast('请填写姓名和职位')
+      return
+    }
+    if (person.wecomId && !/^[a-zA-Z0-9_.@-]{1,64}$/.test(person.wecomId) || person.wecomId.toLowerCase() === '@all') {
+      toast('请填写有效的企业微信成员账号')
+      return
+    }
+    if (person.wecomId && records.some(p => p.id !== person.id && p.wecomId?.toLowerCase() === person.wecomId.toLowerCase())) {
+      toast('这个企业微信账号已绑定其他成员')
       return
     }
     const existing = get(person.id)

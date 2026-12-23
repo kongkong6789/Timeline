@@ -42,3 +42,7 @@
   .sidebar-account-avatar{width:32px;height:32px}
   .sidebar-account-menu{left:auto;right:0;top:calc(100% + 8px);bottom:auto;width:180px}
 }
+.login-card .login-link{justify-self:end;background:none;border:0;color:#087e77;font-size:13px;padding:2px;cursor:pointer}
+.login-card .login-link.back{justify-self:center}
+.login-card .login-link:hover{text-decoration:underline}
+.login-card input[type=password]{border:1px solid #d8e2ea;border-radius:8px;padding:0 12px;width:100%}

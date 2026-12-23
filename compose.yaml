@@ -22,6 +22,17 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  reminders:
+    build: ./backend
+    command: ["python", "-u", "manage.py", "delivery_reminders"]
+    restart: on-failure:5
+    environment:
+      MYSQL_HOST: db
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-timeline-local}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-timeline-local-development-key}
+      WECOM_WEBHOOK: ${WECOM_WEBHOOK:-}
+    depends_on:
+      - backend
   frontend:
     build: ./frontend
     environment:

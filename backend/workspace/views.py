@@ -169,6 +169,7 @@ def valid_total_timeline(items):
 def valid_people(people):
     if not isinstance(people, list) or len(people) > 3000:
         return False
+    bound = set()
     for person in people:
         if not isinstance(person, dict):
             return False
@@ -176,6 +177,13 @@ def valid_people(people):
             value = person.get(key)
             if not isinstance(value, str) or len(value) > length:
                 return False
+        uid = person.get("wecomId", "")
+        if not isinstance(uid, str) or not re.fullmatch(r"[a-zA-Z0-9_.@-]{0,64}", uid):
+            return False
+        if uid:
+            if uid.lower() == "@all" or uid.lower() in bound:
+                return False
+            bound.add(uid.lower())
         title_english = person.get("titleEnglish", "")
         if not isinstance(title_english, str) or len(title_english) > 160:
             return False
@@ -239,10 +247,8 @@ def workspace(request):
            or len(files.getlist(key)) != 1 for key, file in files.items()):
         return JsonResponse({"error": "附件必须对应交付物，单个文件最多 25 MB，每次合计最多 50 MB。"}, status=400)
     with transaction.atomic():
-        updated = Workspace.objects.filter(pk=1, revision=revision).update(
-            revision=revision + 1, projects=data["projects"], permissions=data["permissions"], **extra,
-        )
-        if not updated:
+        record = Workspace.objects.select_for_update().filter(pk=1, revision=revision).first()
+        if not record:
             return JsonResponse({"error": "其他页面已保存修改。请刷新后重新提交。"}, status=409)
         existing = {str(key) for key in DeliveryAttachment.objects.filter(pk__in=references).values_list("pk", flat=True)}
         if existing | set(files) != set(references) or existing & set(files):
@@ -250,7 +256,13 @@ def workspace(request):
             return JsonResponse({"error": "附件已更新或不存在，请重新选择文件。"}, status=400)
         for key, file in files.items():
             DeliveryAttachment.objects.create(id=key, name=references[key], content=file.read())
-        DeliveryAttachment.objects.exclude(pk__in=references).delete()
+        record.projects = data["projects"]
+        record.permissions = data["permissions"]
+        for field, value in extra.items():
+            setattr(record, field, value)
+        record.revision += 1
+        record.save()
+        DeliveryAttachment.objects.filter(versions__isnull=True).exclude(pk__in=references).delete()
     return JsonResponse({"revision": revision + 1})
 
 

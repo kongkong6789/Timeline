@@ -67,3 +67,18 @@ async function saveQueued() {
     throw error
   }
 }
+
+export async function historyRequest(kind, project, version, restore = false) {
+  await flush()
+  if (queued && queued !== savedSnapshot) throw new Error('还有未保存的修改，请先保存')
+  const params = new URLSearchParams({kind, project})
+  if (version) params.set('version', version)
+  const csrf = document.cookie.split('; ').find(c => c.startsWith('csrftoken='))?.slice(10)
+  const response = await fetch('/api/workspace/history/?' + params, restore ? {
+    method: 'POST', headers: {'Content-Type':'application/json','X-CSRFToken':csrf},
+    body: JSON.stringify({revision})
+  } : {})
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.error || '版本操作失败')
+  return data
+}

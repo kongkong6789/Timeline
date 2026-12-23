@@ -1,7 +1,8 @@
 <script setup>
 import { computed, onMounted, ref } from "vue"
 import ProjectOwners from "./ProjectOwners.vue"
-import ProjectSettings from "./ProjectSettings.vue"
+import TimelineHistory from "./TimelineHistory.vue"
+import ProjectEditor from "./ProjectEditor.vue"
 import TaskDelivery from "./TaskDelivery.vue"
 import AccessControl from "./AccessControl.vue"
 import WorkspaceHeader from "./WorkspaceHeader.vue"
@@ -10,11 +11,9 @@ import SidebarAccount from "./SidebarAccount.vue"
 import { authStatus, changePassword, logout } from "./auth.js"
 import { useTimeline } from "./timeline.js"
 
-const { view, start, setSession, toggleMineOnly, calendarPointerDown, saveOwners, click, change, input, submit, dblclick, keydown, focusout, exportDeliveryXlsx, exportXlsx, exportPdf, print,
-  permissionModules, permissionActions, defaultPermissions, savePermissions,
-  selectSettingsProject, saveProjectSettings, removeSettingsProject,
-  createSettingsProject, openProjectTimeline } = useTimeline()
-const projectSettings = ref(null)
+const { historyCalendar, view, start, setSession, toggleMineOnly, calendarPointerDown, saveOwners, click, change, input, submit, dblclick, keydown, focusout, exportDeliveryXlsx, exportXlsx, exportPdf, print,
+  permissionModules, permissionActions, defaultPermissions, savePermissions, saveProjectSettings, removeSettingsProject } = useTimeline()
+const historyOpen = ref(false)
 const taskDelivery = ref(null)
 const authReady = ref(false)
 const setupRequired = ref(false)
@@ -32,7 +31,7 @@ const navigation = [
     { id: "tasks", title: "任务与交付物", icon: "☷" },
   ] },
   { title: "配置", items: [
-    { id: "settings", title: "项目设置", icon: "⚙" },
+
     { id: "people", title: "人员管理", icon: "♧" },
     { id: "permissions", title: "权限管理", icon: "♙" },
   ] },
@@ -40,10 +39,6 @@ const navigation = [
 const pageTitle = computed(() => navigation.flatMap(group => group.items).find(item => item.id === view.page)?.title ?? "项目 TIMELINE")
 const projectPicker = computed(() => {
   if (["projects", "people", "permissions"].includes(view.page)) return null
-  if (view.page === "settings") {
-    if (!view.settingsProject) return null
-    return { id: "settingsProjectSelect", label: "当前项目", value: view.settingsProject.id, options: view.projects }
-  }
   if (view.page === "production") {
     if (!view.productionProjectId) return null
     return { id: "totalTimelineProjectSelect", label: "总TIMELINE项目", value: view.productionProjectId, options: view.productionProjects }
@@ -53,13 +48,6 @@ const projectPicker = computed(() => {
 function downloadExcel() {
   if (view.page === "tasks") return exportDeliveryXlsx(taskDelivery.value.exportRows())
   return exportXlsx()
-}
-function changeSettingsProject(event) {
-  if (projectSettings.value?.hasChanges() && !window.confirm("当前项目有未保存的修改。仍要切换项目吗？")) {
-    event.target.value = view.settingsProject.id
-    return
-  }
-  selectSettingsProject(event.target.value)
 }
 async function enter(nextUser) {
   user.value = nextUser
@@ -129,16 +117,11 @@ onMounted(async () => {
   </div>
  </aside>
  <main class="main">
-  <WorkspaceHeader :title="pageTitle" :picker="projectPicker" :show-actions="!!projectPicker || view.page === 'projects'" :show-print="view.page !== 'settings'"
+  <WorkspaceHeader :title="pageTitle" :picker="projectPicker" :show-actions="!!projectPicker || view.page === 'projects'" show-print
    :system-permissions="view.page === 'permissions'" :mine-only="!!view.mineOnly" :show-mine="showMine"
-   @settings-change="changeSettingsProject" @excel="downloadExcel" @pdf="exportPdf" @print="print"
+   @history="historyOpen=true" @excel="downloadExcel" @pdf="exportPdf" @print="print"
    @toggle-mine="toggleMineOnly" />
-  <div v-if="view.page === 'settings'" class="content" id="appContent">
-   <ProjectSettings ref="projectSettings" :project="view.settingsProject" :sync="view.sync"
-    @preview="openProjectTimeline" @create="createSettingsProject" @save="saveProjectSettings"
-    @remove="removeSettingsProject" />
-  </div>
-  <div v-else-if="view.page === 'tasks'" class="content" id="appContent">
+  <div v-if="view.page === 'tasks'" class="content" id="appContent">
    <TaskDelivery ref="taskDelivery" :projects="view.deliveryProjects" :scope="view.scope" :scope-name="view.scopeName" />
   </div>
   <div v-else-if="view.page !== 'permissions'" class="content" id="appContent" v-html="view.content"></div>
@@ -149,6 +132,10 @@ onMounted(async () => {
  </main>
 </div>
 <p v-else class="content" role="status">{{ view.sync }}</p>
+<TimelineHistory :calendar="historyCalendar" v-if="historyOpen" :total="view.page==='production'"
+ :projects="view.page==='production' ? view.productionProjects : view.projects"
+ :selected="view.page==='production' ? view.productionProjectId : view.scope" @close="historyOpen=false" />
+<ProjectEditor v-if="view.editingProject" :project="view.editingProject" @close="view.editingProject=null" @save="saveProjectSettings" @remove="removeSettingsProject" />
 <ProjectOwners v-if="view.ownerEditor" :editor="view.ownerEditor" :save="saveOwners" @close="view.ownerEditor=null" />
 <div id="overlayRoot" v-html="view.overlay"></div>
 <div class="toast" id="toast" :class="{show: view.message}" role="status">{{ view.message }}</div>

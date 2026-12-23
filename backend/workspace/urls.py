@@ -1,11 +1,15 @@
+from .history import history
 from django.urls import path
 
-from .auth import auth_account, auth_accounts, auth_default_accounts, auth_login, auth_logout, auth_password, auth_setup, auth_status
+from .auth import issue_reset, reset_password, auth_account, auth_accounts, auth_default_accounts, auth_login, auth_logout, auth_password, auth_setup, auth_status
 from .views import delivery_attachment, workspace
 
 urlpatterns = [
+    path("api/workspace/history/", history),
     path("api/auth/status/", auth_status),
     path("api/auth/setup/", auth_setup),
+    path("api/auth/reset/", reset_password),
+    path("api/auth/accounts/<uuid:account_id>/reset/", issue_reset),
     path("api/auth/login/", auth_login),
     path("api/auth/logout/", auth_logout),
     path("api/auth/password/", auth_password),

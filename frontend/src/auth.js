@@ -51,3 +51,11 @@ export function updateAccount(id, payload) {
 export function deleteAccount(id) {
   return request(`/api/auth/accounts/${id}/`, { method: 'DELETE' })
 }
+
+export function issueReset(id) {
+  return request(`/api/auth/accounts/${id}/reset/`, { method: 'POST', body: '{}' })
+}
+
+export function resetPassword(payload) {
+  return request('/api/auth/reset/', { method: 'POST', body: JSON.stringify(payload) })
+}
