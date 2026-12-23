@@ -5,9 +5,11 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "timeline-local-development-key")
 DEBUG = os.getenv("DJANGO_DEBUG", "0") == "1"
 ALLOWED_HOSTS = os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
+# 局域网访问：放行本机 IP 的 5173/5174 来源（配合 Vite --host 0.0.0.0）
 CSRF_TRUSTED_ORIGINS = os.getenv(
     "TIMELINE_TRUSTED_ORIGINS",
-    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174",
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,"
+    "http://192.168.0.54:5173,http://192.168.0.54:5174,http://192.168.0.54:8000",
 ).split(",")
 ROOT_URLCONF = "workspace.urls"
 INSTALLED_APPS = ["workspace"]

@@ -47,7 +47,8 @@ export function beginCalendarDrag(event, start, preview, commit) {
       hint.className = 'calendar-drag-hint'
       ghost.append(copy, hint)
       document.body.append(ghost)
-      segments.forEach(item => item.classList.add('is-dragging'))
+      // 只让被拖的那一个日节点变淡，其他同任务的日节点保留显示
+      bar.classList.add('is-dragging')
     }
     const x = rect.left + e.clientX - clientX
     const y = rect.top + e.clientY - clientY
@@ -58,9 +59,9 @@ export function beginCalendarDrag(event, start, preview, commit) {
       target = next
       // Keep the grabbed day under the pointer, including on a later week.
       const day = target && (target.dataset.date || target.dataset.dropDate)
-      result = day && preview(addDays(start, diff(origin, day)))
+      result = day && preview(addDays(start, diff(origin, day)), day, origin)
       if (result?.valid) {
-        highlighted = [...grid.querySelectorAll('.date-cell')].filter(cell => {
+        highlighted = [...grid.querySelectorAll('.date-cell, .day-board-cell')].filter(cell => {
           const date = cell.dataset.date || cell.dataset.dropDate
           return date >= result.start && date <= result.end
         })
@@ -91,7 +92,7 @@ export function beginCalendarDrag(event, start, preview, commit) {
     setTimeout(clear, 500)
     ghost.remove()
     clearDates()
-    segments.forEach(item => item.classList.remove('is-dragging'))
+    bar.classList.remove('is-dragging')
     if (e.type === 'pointerup' && result) commit(result)
   }
   bar.addEventListener('pointermove', move, options)

@@ -5,14 +5,25 @@ import ProjectSettings from "./ProjectSettings.vue"
 import TaskDelivery from "./TaskDelivery.vue"
 import AccessControl from "./AccessControl.vue"
 import WorkspaceHeader from "./WorkspaceHeader.vue"
+import LoginScreen from "./LoginScreen.vue"
+import SidebarAccount from "./SidebarAccount.vue"
+import { authStatus, changePassword, logout } from "./auth.js"
 import { useTimeline } from "./timeline.js"
 
-const { view, start, calendarPointerDown, saveOwners, click, change, input, submit, dblclick, keydown, focusout, exportDeliveryXlsx, exportXlsx, exportPdf, print,
+const { view, start, setSession, toggleMineOnly, calendarPointerDown, saveOwners, click, change, input, submit, dblclick, keydown, focusout, exportDeliveryXlsx, exportXlsx, exportPdf, print,
   permissionModules, permissionActions, defaultPermissions, savePermissions,
   selectSettingsProject, saveProjectSettings, removeSettingsProject,
   createSettingsProject, openProjectTimeline } = useTimeline()
 const projectSettings = ref(null)
 const taskDelivery = ref(null)
+const authReady = ref(false)
+const setupRequired = ref(false)
+const user = ref(null)
+const passwordOpen = ref(false)
+const passwordError = ref("")
+const currentPassword = ref("")
+const nextPassword = ref("")
+const showMine = computed(() => ["calendar", "tasks", "production"].includes(view.page))
 const navigation = [
   { title: "项目工作台", items: [
     { id: "calendar", title: "项目 TIMELINE", icon: "▦" },
@@ -50,11 +61,61 @@ function changeSettingsProject(event) {
   }
   selectSettingsProject(event.target.value)
 }
-onMounted(start)
+async function enter(nextUser) {
+  user.value = nextUser
+  setupRequired.value = false
+  setSession(nextUser)
+  view.ready = false
+  await start()
+}
+async function refreshSession() {
+  const status = await authStatus()
+  setupRequired.value = status.setupRequired
+  if (status.user) {
+    user.value = status.user
+    setSession(status.user)
+  }
+}
+async function onSubmit(event) {
+  await submit(event)
+  if (view.page === "people") await refreshSession()
+}
+async function signOut() {
+  await logout()
+  user.value = null
+  view.ready = false
+  setSession(null)
+}
+async function savePassword() {
+  passwordError.value = ""
+  try {
+    const data = await changePassword({ currentPassword: currentPassword.value, password: nextPassword.value })
+    user.value = data.user
+    setSession(data.user)
+    passwordOpen.value = false
+    currentPassword.value = ""
+    nextPassword.value = ""
+  } catch (error) {
+    passwordError.value = error.message
+  }
+}
+onMounted(async () => {
+  try {
+    const status = await authStatus()
+    setupRequired.value = status.setupRequired
+    authReady.value = true
+    if (status.user) await enter(status.user)
+  } catch (error) {
+    authReady.value = true
+    view.sync = "无法连接登录服务：" + error.message
+  }
+})
 </script>
 
 <template>
-<div @click="click" @change="change" @input="input" @submit="submit" @dblclick="dblclick" @keydown="keydown" @focusout="focusout">
+<LoginScreen v-if="authReady && !user" :setup-required="setupRequired" @authenticated="enter" />
+<p v-else-if="!authReady || !user" class="content" role="status">{{ view.sync }}</p>
+<div v-else @click="click" @change="change" @input="input" @submit="onSubmit" @dblclick="dblclick" @keydown="keydown" @focusout="focusout">
 <div v-if="view.ready" class="shell" :inert="view.movingTask" @pointerdown="calendarPointerDown">
  <aside class="sidebar">
   <div class="brand"><span class="brand-mark">TL</span><span><strong>TIMELINE STUDIO</strong><small>多项目智能排期工作台</small></span></div>
@@ -63,14 +124,15 @@ onMounted(start)
    <button v-for="item in group.items" :key="item.id" class="nav-btn" :data-page="item.id" :aria-current="view.page === item.id ? 'page' : undefined"><span class="nav-icon">{{ item.icon }}</span>{{ item.title }}</button>
   </template>
   <div class="sidebar-foot">
-   <span class="demo-tag"><i></i>Timeline 工作区</span>
-   <small><span role="status">{{ view.sync }}</span></small>
+   <SidebarAccount :user-name="user?.displayName || user?.username || ''" :username="user?.username || ''" :role="user?.role || ''"
+    @password="passwordOpen = true" @logout="signOut" />
   </div>
  </aside>
  <main class="main">
   <WorkspaceHeader :title="pageTitle" :picker="projectPicker" :show-actions="!!projectPicker || view.page === 'projects'" :show-print="view.page !== 'settings'"
-   :system-permissions="view.page === 'permissions'" @settings-change="changeSettingsProject"
-   @excel="downloadExcel" @pdf="exportPdf" @print="print" />
+   :system-permissions="view.page === 'permissions'" :mine-only="!!view.mineOnly" :show-mine="showMine"
+   @settings-change="changeSettingsProject" @excel="downloadExcel" @pdf="exportPdf" @print="print"
+   @toggle-mine="toggleMineOnly" />
   <div v-if="view.page === 'settings'" class="content" id="appContent">
    <ProjectSettings ref="projectSettings" :project="view.settingsProject" :sync="view.sync"
     @preview="openProjectTimeline" @create="createSettingsProject" @save="saveProjectSettings"
@@ -90,5 +152,17 @@ onMounted(start)
 <ProjectOwners v-if="view.ownerEditor" :editor="view.ownerEditor" :save="saveOwners" @close="view.ownerEditor=null" />
 <div id="overlayRoot" v-html="view.overlay"></div>
 <div class="toast" id="toast" :class="{show: view.message}" role="status">{{ view.message }}</div>
+<div v-if="passwordOpen" class="dialog-back" @click.self="passwordOpen = false">
+ <form class="dialog password-dialog" @submit.prevent="savePassword">
+  <h2>修改密码</h2>
+  <label class="field">当前密码<input v-model="currentPassword" type="password" autocomplete="current-password" required></label>
+  <label class="field">新密码<input v-model="nextPassword" type="password" autocomplete="new-password" minlength="6" required></label>
+  <p v-if="passwordError" class="login-error" role="alert">{{ passwordError }}</p>
+  <div class="toolbar" style="justify-content:flex-end;margin-top:15px">
+   <button type="button" class="btn-line" @click="passwordOpen = false">取消</button>
+   <button class="btn" type="submit">保存密码</button>
+  </div>
+ </form>
+</div>
 </div>
 </template>

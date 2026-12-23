@@ -22,6 +22,11 @@ server = build_total_server(instructions=(
     "原文「12.11」「1.12」按项目年份补全；不确定的留空不要编造。"
     "先用 timeline_preview_total_timeline 预览核对，再用 timeline_write_total_timeline 写入并返回 total_timeline_url。"
     "总TIMELINE 是独立项目库，不要和项目日历混写。"
+    "\n\n工作日规则（两库通用）：周六日、元旦、法定节假日（春节/清明/劳动节/端午/中秋/国庆，内置年份表）和 holidays 里的日期都不算工作日。"
+    "项目日历的 duration 按工作日算，后端 next_workday/add_workdays 会自动跳过这些日期——"
+    "不要把自然日天数填成 duration；源文档的 deadline 落在周末或节假日时，preview 会报 overdue，"
+    "把 deadline 设成顺延后的工作日（或减 1 天 duration）。"
+    "总TIMELINE 不做日期推算，但 preview 的 non_workday_deadlines 会提醒落在周末/节假日的 deadline。"
 ))
 
 

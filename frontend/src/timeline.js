@@ -1,11 +1,12 @@
 import { beginCalendarDrag } from './calendar-drag.js'
-import { projectTaskStatus, applyTaskStatus, taskStatusDate, taskStatuses } from './task-status.js'
-import { iso, date, addDays, diff, isWorkday } from './schedule-dates.js'
+import { projectTaskStatus, savedTaskStatus, applyTaskStatus, taskStatusDate } from './task-status.js'
+import { iso, date, addDays, diff, isWorkday, isHoliday } from './schedule-dates.js'
 import { usePeople, titleParts } from './people.js'
 import { useTotalTimeline } from './total-timeline.js'
 import { nextTick, reactive } from 'vue'
 import DOMPurify from 'dompurify'
 import { loadWorkspace, queueSave, flush } from './workspace.js'
+import { authStatus, ensureDefaultAccounts, updateAccount } from './auth.js'
 
 export function useTimeline() {
 const $ = s => document.querySelector(s);
@@ -142,8 +143,8 @@ function makeDefaultPermissions(){
  };
 }
 
-const state={page:"calendar",projects:makeDemoProjects(),activeProjectId:"all",projectFilter:"all",calendarMonth:"2026-12",calendarViewMode:"month",calendarFocusDate:"2026-12-07",rangeStart:"2026-12-08",rangeEnd:"2027-01-29",selectedTask:null,settingsProjectId:"PRJ-001",projectSearch:"",permissions:makeDefaultPermissions()};
-const people=usePeople({$,esc,render,renderOverlay,saveState,toast,nextTick,refresh:html=>{view.content=clean(html);},unassign:person=>{
+const state={page:"calendar",projects:makeDemoProjects(),activeProjectId:"all",projectFilter:"all",calendarMonth:"2026-12",calendarViewMode:"month",calendarFocusDate:"2026-12-07",rangeStart:"2026-12-08",rangeEnd:"2027-01-29",selectedTask:null,settingsProjectId:"PRJ-001",projectSearch:"",permissions:makeDefaultPermissions(),mineOnly:false,personId:"",accountName:"",accountId:"",accountRole:""};
+const people=usePeople({$,esc,render,renderOverlay,saveState,flush,toast,nextTick,refresh:html=>{view.content=clean(html);},session:()=>({role:state.accountRole,id:state.accountId,personId:state.personId}),refreshSession:refreshLoginSession,unassign:person=>{
  total.unassignPerson(person);
  for(const project of state.projects){
   for(const item of [project,...project.tasks]){
@@ -171,7 +172,14 @@ function scopeName(){return getProject(state.activeProjectId)?.name||currentFilt
 function visibleProjects(){
  return state.projects.filter(project=>matchesFilter(project)&&(state.activeProjectId==="all"||project.id===state.activeProjectId));
 }
-function visibleTasks(projects=visibleProjects()){return projects.flatMap(p=>p.tasks.map(t=>({...t,projectId:p.id,projectName:p.name,projectColor:p.color})));}
+function mineOnlyActive(){return state.mineOnly===true;}
+function taskOwnedByMe(task){
+ return !!state.personId&&(task.ownerIds||[]).includes(state.personId);
+}
+function visibleTasks(projects=visibleProjects()){
+ return projects.flatMap(p=>p.tasks.map(t=>({...t,projectId:p.id,projectName:p.name,projectColor:p.color})))
+  .filter(task=>!mineOnlyActive()||taskOwnedByMe(task));
+}
 function recalcProject(p){
  const map=new Map(p.tasks.map(t=>[t.id,t])),done=new Set(),busy=new Set();
  function place(t){
@@ -183,7 +191,8 @@ function recalcProject(p){
   const requested=t.manualStart&&t.manualStart>=earliest;
   if(requested)earliest=t.manualStart;
   t.start=requested&&t.allowNonWorkdayStart?earliest:nextWorkday(earliest,p.holidays||[]);
-  t.end=addWorkdays(t.start,Math.max(1,Number(t.duration)||1)-1,p.holidays||[]);
+  // 允许非工作日开工时（手动拖到周末/节假日），结束日按自然日推进，覆盖灰色日期
+  t.end=t.allowNonWorkdayStart?addDays(t.start,Math.max(1,Number(t.duration)||1)-1):addWorkdays(t.start,Math.max(1,Number(t.duration)||1)-1,p.holidays||[]);
   t.personDays=roleBy(t.role).external?0:Math.round((Number(t.duration)||1)*(Number(t.headcount)||1)*(Number(t.intensity)||1)*10)/10;
   busy.delete(t.id);done.add(t.id);return t;
  }
@@ -216,7 +225,10 @@ async function loadState(){
    if(typeof preferences[key]==="string")state[key]=preferences[key];
   }
  }catch{}
+ try{state.mineOnly=localStorage.getItem("timeline-mine-only")==="1";}catch{}
+ state.calendarEventStyle="bar";
  if(state.page==="resources")state.page="calendar";
+ state.calendarViewMode="project";
  const params = new URLSearchParams(window.location.search);
  const requestedTotal = params.get("total");
  const totalItems = totalTimeline || [];
@@ -270,6 +282,9 @@ const clean = html => DOMPurify.sanitize(html);
 function render(){
  recalcAll();
  view.page=state.page;
+ view.mineOnly=state.mineOnly;
+ view.personId=state.personId;
+ view.people=people.all();
  view.projects=state.projects.map(({id,name})=>({id,name}));
  view.scope=state.activeProjectId;
  view.scopeName=scopeName();
@@ -294,8 +309,8 @@ function pageCalendar(selectedProject=null){
  const month=state.calendarMonth||"2026-12";
  const [yy,mm]=month.split("-").map(Number),year=yy,mon=mm-1;
  const project=selectedProject||getProject(state.activeProjectId);
- const mode=selectedProject?"project":state.calendarViewMode==="project"&&!project?"month":state.calendarViewMode||"month";
- const focus=state.calendarFocusDate||`${month}-01`;
+ const mode=project?"project":"month";
+ const focus=`${month}-01`;
  const monthStart=`${year}-${String(mm).padStart(2,"0")}-01`;
  const monthEnd=iso(new Date(year,mon+1,0,12));
  const rangeStart=state.rangeStart||monthStart,rangeEnd=state.rangeEnd||monthEnd;
@@ -338,29 +353,20 @@ function pageCalendar(selectedProject=null){
       <button class="calendar-plain-btn" data-action="range-30">近 30 天</button>
       <button class="calendar-plain-btn" data-action="range-60">近 60 天</button>
      </div>`:"";
+ const projectLabel=project?`${project.client?esc(project.client)+" · ":""}${esc(project.name)}`:"";
  return `
  <section class="calendar-component">
   <div class="event-calendar-header">
    <div class="calendar-header-left">
     <button class="calendar-primary-btn" data-action="add-task"><span class="calendar-plus">＋</span> New event</button>
-    <button class="calendar-plain-btn" data-action="calendar-today"><span class="calendar-today-icon">◉</span> Today</button>
    </div>
    <div class="calendar-heading">
-    ${mode==="project"?"":`<button class="calendar-arrow" data-action="calendar-prev" aria-label="Previous period">‹</button>`}
-    <h1>${esc(titleText)}</h1>
-    ${mode==="project"?"":`<button class="calendar-arrow" data-action="calendar-next" aria-label="Next period">›</button>`}
+    ${project?`<span class="calendar-heading-brand">${esc(project.client||project.type||"项目")}</span><h1>${esc(project.name)}</h1><span class="calendar-heading-range">${esc(titleText)}</span>`:`<h1>${esc(titleText)}</h1>`}
    </div>
-   <div class="calendar-header-right">
-    <select id="calendarViewSelect" aria-label="Calendar view">
-     ${project?`<option value="project" ${mode==="project"?"selected":""}>完整项目排期</option>`:""}
-     <option value="month" ${mode==="month"?"selected":""}>Month</option>
-     <option value="week" ${mode==="week"?"selected":""}>Week</option>
-     <option value="day" ${mode==="day"?"selected":""}>Day</option>
-     <option value="range" ${mode==="range"?"selected":""}>Date range</option>
-    </select>
-   </div>
+   <div class="calendar-header-right"></div>
   </div>
   ${rangeControls}
+  ${state.mineOnly?`<div class="callout">${!state.personId?"当前账号还没有对应的团队成员，请管理员在人员管理中完善资料后再查看负责节点。":inRange.length?`正在只看 ${esc(state.accountName||"我")} 负责的节点。`:`正在只看 ${esc(state.accountName||"我")} 负责的节点。当前范围里还没有分配给你的节点，可在任务详情里指定负责人。`}</div>`:""}
   ${!projects.length?'<div class="empty">当前范围暂无项目，可在「项目设置」中修改确认状态。</div>':""}
   <div class="calendar-scroll calendar-reference-scroll">
    <div class="calendar-grid calendar-reference-grid ${project?"single-project-calendar":"all-projects-calendar"}">${calendarMarkup}</div>
@@ -375,26 +381,77 @@ function stageTextColor(color){
  const channels=color.slice(1).match(/../g);
  return "#"+channels.map(channel=>Math.round(parseInt(channel,16)*0.68).toString(16).padStart(2,"0")).join("");
 }
+function solidTextColor(color){
+ const channels=(color||"#3159cf").replace("#","").slice(0,6).match(/../g)||["31","59","cf"];
+ const [r,g,b]=channels.map(channel=>parseInt(channel,16));
+ return (r*299+g*587+b*114)/1000>168?"#1f2933":"#ffffff";
+}
+function cloneTask(t){
+ const copy=JSON.parse(JSON.stringify(t));
+ return copy;
+}
 function calendarPointerDown(event){
  const bar=event.target.closest(".calendar-event");
  if(!bar||state.page!=="calendar"||savingTask)return;
  const project=getProject(bar.dataset.project);
  const task=project?.tasks.find(item=>item.id===bar.dataset.id);
  if(!task)return;
- function preview(day){
+ // 长节点的某个「日节点」被拖动：只移动这一天，其余日节点原地不动
+ const dayNode=bar.dataset.day||"";
+ const isDayBlock=bar.classList.contains("day-block")&&!!dayNode&&task.duration>1;
+ function preview(shiftedStart,rawDay,originDay){
+  // 拖单个日节点：目标日期 = 鼠标落到的那个 date-cell 的日期（rawDay）
+  if(isDayBlock){return previewDetachDay(project,task,dayNode||originDay,rawDay||shiftedStart);}
+  const day=shiftedStart;
   if(day===task.start)return {message:"开始日期未改变"};
   if(day<project.startDate)return {message:"不能早于项目启动日 "+project.startDate};
   const tasks=project.tasks.map(item=>({...item}));
   const moved=tasks.find(item=>item.id===task.id);
   moved.manualStart=day;
+  moved.allowNonWorkdayStart=true;   // 手动拖动允许覆盖周末/节假日（灰色）
   recalcProject({...project,tasks});
   if(moved.start!==day&&tasks.some(item=>task.deps.includes(item.id)&&item.end>=day)){
    return {message:"需等待前置任务完成，最早可排到 "+moved.start};
   }
-  const prefix=moved.start===day?"":"非工作日，顺延至 ";
   const count=tasks.filter((item,i)=>item!==moved&&item.start!==project.tasks[i].start).length;
-  const message=prefix+moved.start+" – "+moved.end+(count?" · 联动 "+count+" 项":"");
+  const message=moved.start+" – "+moved.end+(count?" · 联动 "+count+" 项":"");
   return {valid:true,tasks,message,start:moved.start,end:moved.end};
+ }
+ // 拖单个日节点：把这一天从原任务中拆出来，成为一个独立的一天任务（其余天原地不动）
+ function previewDetachDay(project,task,originDay,day){
+  if(day<project.startDate)return {message:"不能早于项目启动日 "+project.startDate};
+  if(originDay===day)return {message:"日期未改变"};
+  const tasks=project.tasks.map(item=>({...item}));
+  const moved=tasks.find(item=>item.id===task.id);
+  if(!moved)return {message:"任务不存在"};
+  const origStart=moved.start,origEnd=moved.end;
+  // 拆分出的段一律按自然日连续（allowNonWorkdayStart=true + duration=自然日天数，含首尾）
+  const makeSeg=(base,id,startDay,endDay)=>{
+   const seg=cloneTask(base);seg.id=id;
+   seg.manualStart=startDay;seg.allowNonWorkdayStart=true;
+   seg.duration=Math.max(1,diff(startDay,endDay)+1);
+   seg.intensity=1;seg.headcount=Math.max(1,seg.headcount||1);
+   return seg;
+  };
+  const p=project;
+  // 保留原 id 在剩余的某一段上，避免其它任务 depends_on 原 id 失效
+  const keepId=moved.id;
+  const beforeSeg=originDay>origStart?makeSeg(moved,keepId,origStart,addDays(originDay,-1)):null;
+  const afterSeg=originDay<origEnd?makeSeg(moved,keepId+"-a",addDays(originDay,1),origEnd):null;
+  const detached=cloneTask(moved);detached.id=keepId+"-d";
+  detached.manualStart=day;detached.duration=1;detached.allowNonWorkdayStart=true;detached.isDetachedDay=true;
+  const idx=tasks.indexOf(moved);
+  let replace=[];
+  if(beforeSeg)replace.push(beforeSeg);
+  if(afterSeg)replace.push(afterSeg);
+  // 若被拖那天是首日（没有 beforeSeg），把原 id 给 afterSeg 保留引用
+  if(!beforeSeg&&afterSeg){afterSeg.id=keepId;replace=[afterSeg];}
+  if(replace.length){tasks.splice(idx,1,...replace);}else tasks.splice(idx,1);
+  tasks.push(detached);
+  recalcProject({...p,tasks});
+  const moved2=tasks.find(item=>item.id===detached.id);
+  const message="单日节点 → "+(moved2?moved2.start+" – "+moved2.end:day);
+  return {valid:true,tasks,message,start:moved2?moved2.start:day,end:moved2?moved2.end:day};
  }
  async function commit(result){
   if(!result.valid){toast(result.message);return;}
@@ -417,78 +474,281 @@ function calendarPointerDown(event){
  }
  beginCalendarDrag(event,task.start,preview,commit);
 }
+function isMilestoneTask(t){return t.milestone===true||(t.milestone!==false&&t.phase==="deliver");}
+// 每个事项固定一个专属色：同一天不同事项颜色不同，跨天重复出现时颜色保持一致
+const dayEventPalette=[
+ "#0F766E","#3159CF","#B7791F","#7C3AED","#C2410C","#168B9A","#BE185D","#4D7C0F",
+ "#2563EB","#0E7490","#9333EA","#B45309","#15803D","#9F1239","#0369A1","#7E22CE"
+];
+const dayColorCache=new WeakMap();
+function projectDayColor(project,task){
+ if(task&&task.id){
+  const key=`${task.projectId||project?.id||""}:${task.id}`;
+  let map=project?dayColorCache.get(project):null;
+  if(!map&&project){map=new Map();dayColorCache.set(project,map);}
+  if(map?.has(key))return map.get(key);
+  let hash=0;for(let i=0;i<key.length;i++)hash=(hash*31+key.charCodeAt(i))>>>0;
+  const color=dayEventPalette[hash%dayEventPalette.length];
+  if(map)map.set(key,color);
+  return color;
+ }
+ const phase=task?phaseBy(task.phase,project):null;
+ if(phase&&/^#[0-9a-fA-F]{6}$/.test(phase.color||""))return phase.color;
+ const color=project?.color||task?.projectColor||"";
+ return /^#[0-9a-fA-F]{6}$/.test(color)?color:"#3159cf";
+}
+function dominantDayTask(project,tasks){
+ const counts=new Map();
+ for(const task of tasks){
+  const phase=phaseBy(task.phase,project);
+  const key=phase.id||task.phase||"";
+  const current=counts.get(key);
+  if(current)current.count+=1;
+  else counts.set(key,{task,count:1,order:counts.size});
+ }
+ return [...counts.values()].sort((a,b)=>b.count-a.count||a.order-b.order)[0]?.task;
+}
+function dayProjectGroups(day,tasks){
+ const dayTasks=tasks.filter(task=>task.start&&task.end&&task.start<=day&&task.end>=day&&(isAcceptanceNode(task)||!acceptanceDaysFor(task).has(day)))
+  .sort((a,b)=>a.start.localeCompare(b.start)||String(a.name||"").localeCompare(String(b.name||""),"zh"));
+ const groups=[],seen=new Map();
+ for(const task of dayTasks){
+  const key=task.projectId;
+  if(!seen.has(key)){
+   const project=getProject(task.projectId);
+   const group={project,color:"",tasks:[]};
+   seen.set(key,group);groups.push(group);
+  }
+  seen.get(key).tasks.push(task);
+ }
+ for(const group of groups)group.color=projectDayColor(group.project,dominantDayTask(group.project,group.tasks));
+ return groups;
+}
+function calendarBarMode(){return state.calendarEventStyle==="bar";}
+function dateFillAttrs(day,tasks){
+ return {cls:"",style:""};
+}
+const holidayNames={
+ "01-01":"元旦",
+ "2026-02-17":"春节","2026-02-18":"春节","2026-02-19":"春节","2026-02-20":"春节","2026-02-23":"春节",
+ "2026-04-06":"清明节","2026-05-01":"劳动节","2026-06-19":"端午节","2026-09-25":"中秋节",
+ "2026-10-01":"国庆节","2026-10-02":"国庆节","2026-10-03":"国庆节","2026-10-04":"国庆节","2026-10-05":"国庆节","2026-10-06":"国庆节","2026-10-07":"国庆节",
+ "2027-02-06":"春节","2027-02-07":"春节","2027-02-08":"春节","2027-02-09":"春节","2027-02-10":"春节","2027-02-11":"春节",
+ "2027-04-05":"清明节","2027-05-01":"劳动节","2027-06-09":"端午节","2027-09-15":"中秋节",
+ "2027-10-01":"国庆节","2027-10-02":"国庆节","2027-10-03":"国庆节","2027-10-04":"国庆节","2027-10-05":"国庆节","2027-10-06":"国庆节","2027-10-07":"国庆节",
+ "2028-01-26":"春节","2028-01-27":"春节","2028-01-28":"春节","2028-01-29":"春节","2028-02-02":"春节",
+ "2028-04-04":"清明节","2028-05-01":"劳动节","2028-05-28":"端午节","2028-10-03":"中秋节",
+ "2028-10-01":"国庆节","2028-10-02":"国庆节","2028-10-04":"国庆节","2028-10-05":"国庆节","2028-10-06":"国庆节","2028-10-07":"国庆节"
+};
+function holidayName(day,holidays=[]){
+ if(!isHoliday(day,holidays))return "";
+ return holidayNames[day]||holidayNames[String(day).slice(5)]||"节假日";
+}
+function calendarWeekdayHeader(upper=false){
+ const names=upper?["SUN","MON","TUE","WED","THU","FRI","SAT"]:["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+ return `<div class="weekday-row">${names.map((name,index)=>`<div class="weekday${index===0||index===6?" weekend-weekday":""}">${name}</div>`).join("")}</div>`;
+}
+function renderCalendarDayTask(task,day,multi,color){
+ const p=getProject(task.projectId),phase=phaseBy(task.phase,p);
+ color=color||projectDayColor(p,task);
+ const milestone=isMilestoneTask(task);
+ const confirmed=taskDeliveryConfirmed(task);
+ const nameText=`${milestone?`<b class="day-accept" aria-hidden="true">验收</b>`:""}${esc(task.name)}${confirmed?`<i class="day-confirmed" aria-hidden="true">✓已确认</i>`:""}`;
+ const style=`--project-color:${color};--event-bg:${color};--event-text:${solidTextColor(color)}`;
+ return `<button type="button" class="calendar-event day-block ${multi?"multi-project-event":"single-project-event"}${milestone?" milestone-event":""}" data-action="open-task" data-project="${esc(task.projectId)}" data-id="${esc(task.id)}" data-day="${esc(day)}" style="${style}" title="${esc(p?.name||"项目")} · ${esc(phase.name)} · ${esc(task.name)} · ${esc(projectTaskStatus(task))}${milestone?" · 重要节点":""}${confirmed?" · 附件已上传并确认":""}"><span class="event-name">${nameText}</span></button>`;
+}
+function spanLabel(task,endDay=task.end){
+ const end=date(endDay);
+ return `${end.getMonth()+1}/${end.getDate()} ${task.name||""}`;
+}
+function taskDeliveryConfirmed(task){
+ const files=(task.deliveryAttachments||[]).filter(file=>file&&(file.id||file.name));
+ if(!files.length)return false;
+ const status=savedTaskStatus(task);
+ if(status!=="已完成")return false;
+ const deliverables=task.deliverables||[];
+ return !deliverables.length||deliverables.every(name=>files.some(file=>file.item===name));
+}
+function rawSpanWorkdays(task){
+ const holidays=getProject(task.projectId)?.holidays||[];
+ const days=[];
+ for(let day=task.start;day<=task.end;day=addDays(day,1)){
+  if(isWorkday(day,holidays))days.push(day);
+ }
+ if(days.length)return days;
+ for(let day=task.start;day<=task.end;day=addDays(day,1))days.push(day);
+ return days;
+}
+function isAcceptanceNode(task){
+ return !!task?.start&&!!task?.end&&isMilestoneTask(task)&&rawSpanWorkdays(task).length===1;
+}
+function sameAcceptanceWork(work,acceptance){
+ if(!work||!acceptance||work.id===acceptance.id)return false;
+ if(work.phase&&acceptance.phase&&work.phase===acceptance.phase)return true;
+ const workId=String(work.id||""),acceptanceId=String(acceptance.id||"");
+ return !!workId&&!!acceptanceId&&(acceptanceId.startsWith(workId+"-")||workId.startsWith(acceptanceId+"-"));
+}
+function acceptanceDaysFor(task){
+ const project=getProject(task.projectId);
+ const days=new Set();
+ if(!project||isAcceptanceNode(task))return days;
+ for(const other of project.tasks||[]){
+  if(!isAcceptanceNode(other)||!sameAcceptanceWork(task,other))continue;
+  days.add(rawSpanWorkdays({...other,projectId:project.id})[0]);
+ }
+ return days;
+}
+function spanWorkdays(task){
+ const days=rawSpanWorkdays(task);
+ if(days.length<2)return days;
+ const blocked=acceptanceDaysFor(task);
+ if(!blocked.size)return days;
+ const kept=days.filter(day=>!blocked.has(day));
+ return kept.length?kept:days;
+}
+function renderSpanBoard(weekStart,tasks,multi=state.activeProjectId==="all",holidays=[],viewStart=null,viewEnd=null,monthFilter=null){
+ const weekEnd=addDays(weekStart,6);
+ const groups=[];
+ for(const task of tasks){
+  if(!task.start||!task.end||task.start>weekEnd||task.end<weekStart)continue;
+  const included=spanWorkdays(task);
+  const includedSet=new Set(included);
+  const firstDay=included[0],lastDay=included[included.length-1];
+  const runs=[];
+  for(const day of included){
+   if(day<weekStart||day>weekEnd)continue;
+   if(viewStart&&day<viewStart)continue;
+   if(viewEnd&&day>viewEnd)continue;
+   const previous=runs[runs.length-1];
+   if(previous&&addDays(previous.toDay,1)===day)previous.toDay=day;
+   else runs.push({task,fromDay:day,toDay:day});
+  }
+  if(!runs.length)continue;
+  const label=spanLabel(task,lastDay);
+  const confirmed=taskDeliveryConfirmed(task);
+  const labelCols=Math.min(3,Math.max(1,Math.ceil(([...label].length+(confirmed?3:0)+(included.length===1?2:0))/4)));
+  const checkpoint=included.length===1;
+  runs.forEach((run,index)=>{
+   run.checkpoint=checkpoint;
+   run.confirmed=confirmed;
+   run.from=diff(weekStart,run.fromDay);
+   run.to=diff(weekStart,run.toDay);
+   run.starts=!includedSet.has(addDays(run.fromDay,-1));
+   run.ends=run.toDay===lastDay;
+   run.continues=includedSet.has(addDays(run.toDay,1));
+   run.gapEnd=!run.continues&&!run.ends;
+   run.showLabel=index===runs.length-1;
+   run.label=label;
+   run.firstDay=firstDay;
+   run.lastDay=lastDay;
+   if(!run.showLabel){
+    run.beforeLabel=false;
+    run.insideLabel=false;
+    run.occupyFrom=run.from;
+    run.occupyTo=run.to;
+    return;
+   }
+   const blockedAfter=acceptanceDaysFor(task).has(addDays(run.toDay,1));
+   const insideLabel=!run.ends||run.to+labelCols>6||blockedAfter;
+   const beforeLabel=insideLabel&&run.ends&&(run.to-run.from+1)<2&&run.from>0;
+   if(checkpoint){
+    const before=run.to+labelCols>6&&run.from>0;
+    run.beforeLabel=before;
+    run.insideLabel=false;
+    run.occupyFrom=before?Math.max(0,run.from-labelCols):run.from;
+    run.occupyTo=before?run.to:Math.min(6,run.to+labelCols);
+    return;
+   }
+   run.beforeLabel=beforeLabel;
+   run.occupyFrom=beforeLabel?Math.max(0,run.from-labelCols):run.from;
+   run.occupyTo=insideLabel?run.to:run.to+labelCols;
+   run.insideLabel=insideLabel;
+  });
+  groups.push({
+   task,runs,
+   from:runs[0].from,
+   occupyFrom:Math.min(...runs.map(run=>run.occupyFrom)),
+   occupyTo:Math.max(...runs.map(run=>run.occupyTo)),
+   length:runs[runs.length-1].to-runs[0].from
+  });
+ }
+ groups.sort((a,b)=>a.from-b.from||b.length-a.length||String(a.task.name||"").localeCompare(String(b.task.name||""),"zh"));
+ const laneEnds=[];
+ const segments=[];
+ for(const group of groups){
+  let lane=laneEnds.findIndex(end=>end<group.occupyFrom);
+  if(lane<0){lane=laneEnds.length;laneEnds.push(group.occupyTo);}
+  else laneEnds[lane]=group.occupyTo;
+  for(const run of group.runs){
+   run.lane=lane;
+   segments.push(run);
+  }
+ }
+ let shades="";
+ for(let i=0;i<7;i++){
+  const day=addDays(weekStart,i);
+  const outside=(viewStart&&day<viewStart)||(viewEnd&&day>viewEnd)||(monthFilter!==null&&date(day).getMonth()!==monthFilter);
+  const cls=dateCellClasses(day,{holidays},outside?"outside":"");
+  if(cls.includes("weekend")||cls.includes("holiday"))shades+=`<span class="weekend-shade ${cls}" style="left:${i*100/7}%;width:${100/7}%"></span>`;
+ }
+ const bars=segments.map(segment=>{
+  const task=segment.task,p=getProject(task.projectId),phase=phaseBy(task.phase,p);
+  const color=phase.color||p?.color||"#2563eb";
+  const span=segment.occupyTo-segment.occupyFrom+1;
+  const barSpan=segment.to-segment.from+1;
+  const barWidth=(barSpan/span)*100;
+  const label=segment.label;
+  const confirmedMark=segment.confirmed&&segment.showLabel?`<span class="span-confirmed" aria-hidden="true"><svg viewBox="0 0 16 16" width="11" height="11"><path d="M3.2 8.3 6.4 11.4 12.8 4.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>已确认</span>`:"";
+  const confirmedTitle=segment.confirmed?" · 附件已上传并确认":"";
+  if(segment.checkpoint){
+   const classes=["calendar-event","span-event","span-checkpoint",segment.confirmed?"is-confirmed":"",segment.beforeLabel?"span-before":""].filter(Boolean).join(" ");
+   const style=`grid-column:${segment.occupyFrom+1} / ${segment.occupyTo+2};grid-row:${segment.lane+1};--event-bg:${color};--event-text:${solidTextColor(color)}`;
+   const mark=`<span class="span-check" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M3.2 8.3 6.4 11.4 12.8 4.8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>${segment.confirmed?"已确认":"验收"}</span>`;
+   const caption=`<span class="event-name span-label">${esc(label)}</span>`;
+   return `<button type="button" class="${classes}" data-action="open-task" data-project="${esc(task.projectId)}" data-id="${esc(task.id)}" data-day="${esc(segment.firstDay)}" data-from="${segment.from}" data-to="${segment.to}" data-lane="${segment.lane + 1}" style="${style}" title="验收节点 · ${esc(p?.name||"项目")} · ${esc(phase.name)} · ${esc(task.name)} · ${esc(segment.firstDay)}${confirmedTitle}">${mark}${caption}</button>`;
+  }
+  const classes=["calendar-event","span-event",segment.starts?"span-start":"span-continue",segment.continues?"span-open":"span-end",segment.gapEnd?"span-gap-end":"",segment.beforeLabel?"span-before":segment.insideLabel?"span-inside":"",segment.showLabel?"":"span-quiet",segment.confirmed?"is-confirmed":""].filter(Boolean).join(" ");
+  const style=`grid-column:${segment.occupyFrom+1} / ${segment.occupyTo+2};grid-row:${segment.lane+1};--bar-width:${barWidth}%;--event-bg:${color};--event-text:${solidTextColor(color)}`;
+  const diamond=segment.ends?`<span class="span-diamond" aria-hidden="true"></span>`:"";
+  const caption=`<span class="event-name span-label">${esc(label)}</span>`;
+  return `<button type="button" class="${classes}" data-action="open-task" data-project="${esc(task.projectId)}" data-id="${esc(task.id)}" data-day="${esc(segment.firstDay)}" data-from="${segment.from}" data-to="${segment.to}" data-lane="${segment.lane + 1}" style="${style}" title="${esc(p?.name||"项目")} · ${esc(phase.name)} · ${esc(task.name)} · ${esc(segment.firstDay)} – ${esc(segment.lastDay)}${confirmedTitle}"><span class="span-bar"></span>${diamond}${confirmedMark}${caption}</button>`;
+ }).join("");
+ const rows=Math.max(1,laneEnds.length);
+ return `<div class="event-lanes span-lanes" style="grid-template-rows:repeat(${rows},var(--span-row))">${shades}${bars}</div>`;
+}
+function weekShadeHtml(weekStart,days,holidays){
+ const cells=[];
+ for(let i=0;i<days;i++){
+  const ds=addDays(weekStart,i),d=date(ds);
+  const weekend=d.getDay()===0||d.getDay()===6;
+  const holiday=isHoliday(ds,holidays);
+  if(!weekend&&!holiday)continue;
+  const cls=holiday?"holiday":"weekend";
+  cells.push(`<i class="weekend-shade ${cls}" style="left:${i*100/7}%;width:${100/7}%"></i>`);
+ }
+ return cells.join("");
+}
 function renderCalendarTaskBar(seg,multi=state.activeProjectId==="all"){
  const t=seg.t,p=getProject(t.projectId),phase=phaseBy(t.phase,p),color=phase.color;
  const label=multi?`${p?.name||"项目"} · ${phase.name}`:"";
- return `<button type="button" class="calendar-event ${multi?"multi-project-event":"single-project-event"}" data-action="open-task" data-project="${esc(t.projectId)}" data-id="${esc(t.id)}" style="grid-column:${seg.startCol}/${seg.endCol};grid-row:${seg.lane+1};--project-color:${color};--event-bg:${color}20;--event-text:${stageTextColor(color)}" title="${esc(p?.name||"项目")} · ${esc(phase.name)} · ${esc(t.name)} · ${esc(projectTaskStatus(t))}">${multi?`<span class="event-project">${esc(label)}</span>`:""}<span class="event-name">${esc(t.name)}</span></button>`;
+ const milestone=isMilestoneTask(t);
+ const dayBlock=!!seg.day;
+ const confirmed=taskDeliveryConfirmed(t);
+ const style=milestone
+  ?`--project-color:${color};--event-bg:${color};--event-text:#ffffff`
+  :`--project-color:${color};--event-bg:${color}20;--event-text:${stageTextColor(color)}`;
+ const nameText=`${milestone?`<b aria-hidden="true">★</b>`:""}${esc(t.name)}${confirmed?`<i class="day-confirmed" aria-hidden="true">✓已确认</i>`:""}`;
+ return `<button type="button" class="calendar-event ${multi?"multi-project-event":"single-project-event"}${milestone?" milestone-event":""}${dayBlock?" day-block":""}${confirmed?" is-confirmed":""}" data-action="open-task" data-project="${esc(t.projectId)}" data-id="${esc(t.id)}"${dayBlock?` data-day="${esc(seg.day)}"`:""} style="grid-column:${seg.startCol}/${seg.endCol};grid-row:${seg.lane+1};${style}" title="${esc(p?.name||"项目")} · ${esc(phase.name)} · ${esc(t.name)} · ${esc(projectTaskStatus(t))}${milestone?" · 重要节点":""}${confirmed?" · 附件已上传并确认":""}">${multi&&!dayBlock?`<span class="event-project">${esc(label)}</span>`:""}<span class="event-name">${nameText}</span></button>`;
 }
-function renderCalendarRange(start,end,tasks,completeProject=false){
- const total=diff(start,end)+1;
- if(total<1||(!completeProject&&total>366))return '<div class="empty">自定义日期范围请控制在 366 天以内，建议缩小日期范围查看。</div>';
- const startWeekday=date(start).getDay();
- const weekdayNames=["SUN","MON","TUE","WED","THU","FRI","SAT"];
- const headers=Array.from({length:7},(_,i)=>weekdayNames[(startWeekday+i)%7]);
- let html=`<div class="weekday-row">${headers.map(d=>`<div class="weekday">${d}</div>`).join("")}</div>`;
- const today=iso(new Date());
- const offsets=[];
- if(total<=366){
-  for(let offset=0;offset<total;offset+=7)offsets.push(offset);
- }else{
-  const occupiedWeeks=new Set();
-  for(const task of tasks){
-   const first=Math.floor(diff(start,task.start)/7)*7;
-   const last=diff(start,task.end);
-   for(let offset=first;offset<=last;offset+=7)occupiedWeeks.add(offset);
-  }
-  offsets.push(...[...occupiedWeeks].sort((a,b)=>a-b));
- }
- for(const offset of offsets){
-  const weekStart=addDays(start,offset);
-  const days=Math.min(7,total-offset);
-  const weekEnd=addDays(weekStart,days-1);
-  html+='<div class="calendar-week"><div class="date-row">';
-  for(let i=0;i<7;i++){
-   if(i<days){
-    const ds=addDays(weekStart,i),d=date(ds);
-    html+=`<button type="button" class="date-cell ${ds===today?"today":""}" data-action="add-task-date" data-date="${ds}"><span class="date-number">${d.getMonth()+1}/${d.getDate()}</span></button>`;
-   }else html+=`<div class="date-cell outside" data-drop-date="${addDays(weekStart,i)}">—</div>`;
-  }
-  html+='</div>';
-  const segs=[];
-  tasks.forEach(t=>{
-   if(t.end<weekStart||t.start>weekEnd)return;
-   const s=t.start<weekStart?weekStart:t.start,e=t.end>weekEnd?weekEnd:t.end;
-   const startCol=diff(weekStart,s)+1,endCol=diff(weekStart,e)+2;
-   segs.push({t,startCol,endCol});
-  });
-  segs.sort((a,b)=>a.startCol-b.startCol||b.endCol-a.endCol);
-  const laneEnds=[];
-  segs.forEach(seg=>{let lane=laneEnds.findIndex(e=>e<=seg.startCol);if(lane<0){lane=laneEnds.length;laneEnds.push(seg.endCol);}else laneEnds[lane]=seg.endCol;seg.lane=lane;});
-  const laneCount=Math.max(1,laneEnds.length);
-  html+=`<div class="event-lanes" style="grid-template-rows:repeat(${laneCount},var(--calendar-event-row))">`;
-  segs.forEach(seg=>{html+=renderCalendarTaskBar(seg,!completeProject&&state.activeProjectId==="all");});
-  html+='</div></div>';
- }
- return html;
-}
-function calendarWeekStart(day){
- const d=date(day);d.setDate(d.getDate()-d.getDay());return iso(d);
-}
-function renderCalendarWeekRow(weekStart,tasks,monthFilter=null){
+function renderCalendarEvents(weekStart,tasks,multi,holidays,viewStart,viewEnd,monthFilter){
  const weekEnd=addDays(weekStart,6);
- let html='<div class="calendar-week"><div class="date-row">';
- for(let i=0;i<7;i++){
-  const ds=addDays(weekStart,i),d=date(ds);
-  const outside=monthFilter!==null&&d.getMonth()!==monthFilter;
-  const today=ds===iso(new Date());
-  html+=`<button type="button" class="date-cell ${outside?"outside":""} ${today?"today":""}" data-action="add-task-date" data-date="${ds}" aria-label="Create task on ${ds}"><span class="date-number">${d.getDate()}</span></button>`;
- }
- html+='</div>';
  const segs=[];
  tasks.forEach(t=>{
-  if(t.end<weekStart||t.start>weekEnd)return;
-  const s=t.start<weekStart?weekStart:t.start,e=t.end>weekEnd?weekEnd:t.end;
-  segs.push({t,startCol:diff(weekStart,s)+1,endCol:diff(weekStart,e)+2});
+  if(!t.start||!t.end||t.end<weekStart||t.start>weekEnd)return;
+  const included=spanWorkdays(t).filter(day=>day>=weekStart&&day<=weekEnd&&(!viewStart||day>=viewStart)&&(!viewEnd||day<=viewEnd));
+  if(!included.length)return;
+  const startCol=diff(weekStart,included[0])+1,endCol=diff(weekStart,included[included.length-1])+2;
+  segs.push({t,startCol,endCol,included});
  });
  segs.sort((a,b)=>a.startCol-b.startCol||b.endCol-a.endCol);
  const laneEnds=[];
@@ -499,16 +759,124 @@ function renderCalendarWeekRow(weekStart,tasks,monthFilter=null){
   seg.lane=lane;
  });
  const laneCount=Math.max(1,laneEnds.length);
- html+=`<div class="event-lanes" style="grid-template-rows:repeat(${laneCount},var(--calendar-event-row))">`;
- segs.forEach(seg=>{html+=renderCalendarTaskBar(seg);});
- html+='</div></div>';
+ let html=`<div class="event-lanes" style="grid-template-rows:repeat(${laneCount},var(--calendar-event-row))">${weekShadeHtml(weekStart,7,holidays)}`;
+ segs.forEach(seg=>{
+  if(seg.included.length===1){
+   html+=renderCalendarTaskBar(seg,multi);
+   return;
+  }
+  for(const day of seg.included){
+   const col=diff(weekStart,day)+1;
+   html+=renderCalendarTaskBar({...seg,startCol:col,endCol:col+1,day},multi);
+  }
+ });
+ html+='</div>';
+ return html;
+}
+function renderDayBoard(weekStart,tasks,multi=state.activeProjectId==="all",holidays=[],viewStart=null,viewEnd=null,monthFilter=null){
+ const today=iso(new Date());
+ let html=`<div class="day-board">`;
+ for(let i=0;i<7;i++){
+  const day=addDays(weekStart,i);
+  const outside=(viewStart&&day<viewStart)||(viewEnd&&day>viewEnd)||(monthFilter!==null&&date(day).getMonth()!==monthFilter);
+  const cls=dateCellClasses(day,{holidays},[outside?"outside":"",day===today?"today":""].join(" ").trim());
+  // 周末 / 节假日不排工期：格内不铺任务色块，保留灰底
+  const isNonWorkday=isHoliday(day,holidays)||date(day).getDay()===0||date(day).getDay()===6;
+  const groups=isNonWorkday?[]:dayProjectGroups(day,tasks);
+  html+=`<div class="day-board-cell ${cls}" data-drop-date="${day}">`;
+  if(isNonWorkday){
+   const name=holidayName(day,holidays);
+   if(name)html+=`<span class="day-holiday-name">${esc(name)}</span>`;
+  }
+  for(const group of groups){
+   const projectLabel=multi&&groups.length>1?`<span class="event-project">${esc(group.project?.name||"项目")}</span>`:"";
+   html+=`<div class="day-fill${group.tasks.length>1?" has-many":""}" data-project="${esc(group.project?.id||"")}" style="--event-bg:${group.color};--event-text:${solidTextColor(group.color)}">${projectLabel}${group.tasks.map(task=>renderCalendarDayTask(task,day,multi,group.color)).join("")}</div>`;
+  }
+  html+=`</div>`;
+ }
+ return html+`</div>`;
+}
+function dateCellClasses(ds,project=null,base=""){
+ const d=date(ds);
+ const classes=[base];
+ if(d.getDay()===0||d.getDay()===6)classes.push("weekend");
+ const holidays=project?(project.holidays||[]):[];
+ if(isHoliday(ds,holidays))classes.push("holiday");
+ return classes.filter(Boolean).join(" ");
+}
+
+function renderCalendarRange(start,end,tasks,completeProject=false){
+ const total=diff(start,end)+1;
+ if(total<1||(!completeProject&&total>366))return '<div class="empty">自定义日期范围请控制在 366 天以内，建议缩小日期范围查看。</div>';
+ // 节假日来自当前筛选出的项目（多项目时取并集）
+ const holidays=[...new Set(visibleProjects().flatMap(p=>p.holidays||[]))];
+ const project={holidays};
+ // 日期排列按周网格：第一列＝星期日（对齐项目单的周表样式）
+ const gridStart=calendarWeekStart(start);            // 含 start 的那一周的星期日
+ const gridEnd=addDays(calendarWeekStart(end),6);      // 含 end 的那一周的星期六
+ const span=diff(gridStart,gridEnd)+1;                  // 总天数（整周）
+ let html=calendarWeekdayHeader(true);
+ const today=iso(new Date());
+ const offsets=[];
+ if(span<=366+6){
+  for(let offset=0;offset<span;offset+=7)offsets.push(offset);
+ }else{
+  const occupiedWeeks=new Set();
+  for(const task of tasks){
+   const first=Math.max(0,Math.floor(diff(gridStart,task.start)/7)*7);
+   const last=diff(gridStart,task.end);
+   for(let offset=first;offset<=last;offset+=7)occupiedWeeks.add(offset);
+  }
+  offsets.push(...[...occupiedWeeks].sort((a,b)=>a-b));
+ }
+ for(const offset of offsets){
+  const weekStart=addDays(gridStart,offset);
+  html+='<div class="calendar-week"><div class="date-row">';
+  for(let i=0;i<7;i++){
+   const ds=addDays(weekStart,i);
+   const inRange=ds>=start&&ds<=end;
+   const fill=dateFillAttrs(ds,tasks);
+   if(inRange){
+    const d=date(ds);
+    const cls=dateCellClasses(ds,project,ds===today?"today":"")+fill.cls;
+    html+=`<button type="button" class="date-cell ${cls}" data-action="open-day" data-date="${ds}" title="查看这一天全部人员的任务"${fill.style}><span class="date-number">${d.getMonth()+1}/${d.getDate()}</span></button>`;
+   }else{
+    const d=date(ds);
+    const cls=dateCellClasses(ds,project,"outside")+fill.cls;
+    html+=`<div class="date-cell ${cls}" data-drop-date="${ds}"${fill.style}><span class="date-number">${d.getMonth()+1}/${d.getDate()}</span></div>`;
+   }
+  }
+  html+='</div>';
+  html+=renderCalendarEvents(weekStart,tasks,!completeProject&&state.activeProjectId==="all",holidays,start,end);
+  html+='</div>';
+ }
+ return html;
+}
+function calendarWeekStart(day){
+ const d=date(day);d.setDate(d.getDate()-d.getDay());return iso(d);
+}
+function renderCalendarWeekRow(weekStart,tasks,monthFilter=null){
+ const holidays=[...new Set(visibleProjects().flatMap(p=>p.holidays||[]))];
+ const project={holidays};
+ let html='<div class="calendar-week"><div class="date-row">';
+ for(let i=0;i<7;i++){
+  const ds=addDays(weekStart,i),d=date(ds);
+  const outside=monthFilter!==null&&d.getMonth()!==monthFilter;
+  const today=ds===iso(new Date());
+  const fill=dateFillAttrs(ds,tasks);
+  const cls=dateCellClasses(ds,project,[outside?"outside":"",today?"today":""].join(" ").trim())+fill.cls;
+  html+=`<button type="button" class="date-cell ${cls}" data-action="open-day" data-date="${ds}" aria-label="查看 ${ds} 全部人员的任务" title="查看这一天全部人员的任务"${fill.style}><span class="date-number">${d.getDate()}</span></button>`;
+ }
+ html+='</div>';
+ html+=renderCalendarEvents(weekStart,tasks,state.activeProjectId==="all",holidays,null,null,monthFilter);
+ html+='</div>';
  return html;
 }
 function renderCalendarMonth(year,month,tasks){
  const first=new Date(year,month,1,12),last=new Date(year,month+1,0,12);
  const gridStart=new Date(first);gridStart.setDate(first.getDate()-first.getDay());
  const gridEnd=new Date(last);gridEnd.setDate(last.getDate()+6-last.getDay());
- let html=`<div class="weekday-row">${["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(d=>`<div class="weekday">${d}</div>`).join("")}</div>`;
+ let html=calendarWeekdayHeader();
  for(let ws=new Date(gridStart);ws<=gridEnd;ws.setDate(ws.getDate()+7)){
   html+=renderCalendarWeekRow(iso(ws),tasks,month);
  }
@@ -516,16 +884,16 @@ function renderCalendarMonth(year,month,tasks){
 }
 function renderCalendarWeek(focus,tasks){
  const start=calendarWeekStart(focus);
- return `<div class="weekday-row">${["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(d=>`<div class="weekday">${d}</div>`).join("")}</div>${renderCalendarWeekRow(start,tasks,null)}`;
+ return `${calendarWeekdayHeader()}${renderCalendarWeekRow(start,tasks,null)}`;
 }
 function renderCalendarDay(focus,tasks){
  const d=date(focus),today=focus===iso(new Date());
- const list=tasks.filter(t=>t.start<=focus&&t.end>=focus).sort((a,b)=>a.start.localeCompare(b.start));
+ const list=tasks.filter(t=>t.start&&t.end&&t.start<=focus&&t.end>=focus&&spanWorkdays(t).includes(focus)).sort((a,b)=>a.start.localeCompare(b.start));
  const header=`<div class="day-view-header"><div class="day-view-date"><span class="day-view-number ${today?"today":""}">${d.getDate()}</span><div><strong>${new Intl.DateTimeFormat("en-US",{weekday:"long"}).format(d)}</strong><small>${new Intl.DateTimeFormat("en-US",{month:"long",day:"numeric",year:"numeric"}).format(d)}</small></div></div><button class="calendar-plain-btn" data-action="add-task-date" data-date="${focus}">＋ Add task</button></div>`;
  if(!list.length)return `${header}<div class="day-empty"><span>Nothing scheduled</span><button class="calendar-primary-btn" data-action="add-task-date" data-date="${focus}">＋ New event</button></div>`;
  const cards=list.map(t=>{
-  const p=getProject(t.projectId),phase=phaseBy(t.phase,p);
-  return `<button class="day-event-card" data-action="open-task" data-project="${esc(t.projectId)}" data-id="${esc(t.id)}" style="--event-color:${phase.color};--event-bg:${phase.color}18;--event-text:${stageTextColor(phase.color)}"><span class="day-event-dot"></span><span class="day-event-copy"><strong>${esc(t.name)}</strong><small>${state.activeProjectId==="all"?esc(p?.name||"项目")+" · ":""}${esc(phase.name)} · ${fmt(t.start)} – ${fmt(t.end)}</small></span><span class="day-event-open">Open ›</span></button>`;
+  const p=getProject(t.projectId),phase=phaseBy(t.phase,p),color=phase.color;
+  return `<button class="day-event-card" data-action="open-task" data-project="${esc(t.projectId)}" data-id="${esc(t.id)}" style="--event-color:${color};--event-bg:${color}18;--event-text:${stageTextColor(color)}"><span class="day-event-dot"></span><span class="day-event-copy"><strong>${esc(t.name)}</strong><small>${state.activeProjectId==="all"?esc(p?.name||"项目")+" · ":""}${esc(phase.name)} · ${fmt(t.start)} – ${fmt(t.end)}</small></span><span class="day-event-open">Open ›</span></button>`;
  }).join("");
  return `${header}<div class="day-event-list">${cards}</div>`;
 }
@@ -545,7 +913,9 @@ function ownerButton(project){
 async function saveOwners(ids){
  const editor=view.ownerEditor;
  const project=getProject(editor.id);
- const target=editor.taskId?project.tasks.find(task=>task.id===editor.taskId):project;
+ const draft=state.selectedTask?.draft?.id===editor.taskId?state.selectedTask.draft:null;
+ const target=editor.taskId?(project.tasks.find(task=>task.id===editor.taskId)||draft):project;
+ if(!target)throw new Error("未找到要保存负责人的任务");
  const previous=target.ownerIds;
  target.ownerIds=[...ids];
  try{
@@ -557,7 +927,10 @@ async function saveOwners(ids){
   throw new Error("负责人保存失败，请刷新后重试");
  }
  view.ownerEditor=null;
- render();
+ if(state.selectedTask&&editor.taskId===state.selectedTask.taskId&&$("#editTaskOwners")){
+  const button=$("#editTaskOwners");
+  button.innerHTML=`${ownerSummary(target)}<span class="task-owners-chevron" aria-hidden="true">⌄</span>`;
+ }else render();
  toast(editor.taskId?"任务负责人已更新":"项目负责人已更新");
 }
 function pageProjects(){
@@ -580,7 +953,7 @@ function pageProjects(){
 }
 function deliveryProjects(){
  return visibleProjects().map(project=>{
-  return {...project,tasks:project.tasks.map((task,index)=>{
+  return {...project,tasks:project.tasks.filter(task=>!mineOnlyActive()||taskOwnedByMe(task)).map((task,index)=>{
    const phase=phaseBy(task.phase,project);
    return {...task,order:index+1,
     status:projectTaskStatus(task),phase:{...phase,key:JSON.stringify([phase.name,phase.color]),textColor:stageTextColor(phase.color)},
@@ -613,7 +986,10 @@ async function savePermissions(configuration){
 
 function renderOverlay(){
  view.overlay=clean(overlayHtml());
- if(state.selectedTask)nextTick(()=>{updateDeliveryAttachments();});
+ if(state.selectedTask)nextTick(()=>{
+  const task=selectedDeliveryTask();
+  renderDeliverableRows(task?.deliverables||[]);
+ });
 }
 function overlayHtml(){
  if(state.page==="people")return people.modal();
@@ -634,10 +1010,15 @@ function overlayHtml(){
   </div></div>`;
   return;
  }
+ if(state.modal==="day"&&state.dayOverview)return dayOverviewHtml(state.dayOverview);
  if(!state.selectedTask){return "";}
  const p=getProject(state.selectedTask.projectId),t=state.selectedTask.draft||p?.tasks.find(x=>x.id===state.selectedTask.taskId);
  if(!p||!t){state.selectedTask=null;return "";}
  return taskDetail(p,t);
+}
+function ownerSummary(task){
+ const names=(task.ownerIds||[]).map(people.get).filter(Boolean).map(person=>person.name);
+ return names.length?`<span class="task-owners-names">${esc(names.join("、"))}</span>`:`<span class="task-owners-empty">指定负责人</span>`;
 }
 function taskDetail(p,t){
  const creating=!p.tasks.includes(t);
@@ -648,37 +1029,22 @@ function taskDetail(p,t){
   <section class="drawer task-detail" role="dialog" aria-modal="true" aria-labelledby="taskDetailTitle" data-action="stop">
    <header class="task-detail-header">
     <div class="task-detail-top">
-     <div class="task-breadcrumb">${calendarIcon}<span>项目排期</span><span aria-hidden="true">›</span><span class="task-project-name">${esc(p.name)}</span><span aria-hidden="true">›</span><span>任务详情</span></div>
      <button type="button" class="task-close" data-action="close-drawer" aria-label="关闭">×</button>
-    </div>
-    <div class="task-heading">
-     <span class="task-icon">${taskIcon}</span>
-     <div><h2 id="taskDetailTitle" tabindex="0" title="双击修改任务名称">${esc(t.name)}</h2><div class="task-meta"><span class="task-stage">${esc(phaseBy(t.phase,p).name)}</span><span aria-hidden="true">·</span><span class="task-role">${esc(roleBy(t.role).name)}</span></div></div>
     </div>
    </header>
    <div class="task-detail-body">
-    <div class="task-summary" id="taskSchedulePreview" role="status">
-     <div><span id="taskScheduleLabel">当前排期</span><strong id="taskScheduleDates">${fmt(t.start)} – ${fmt(t.end)}</strong></div>
-     <div><span>计划工期</span><strong><b id="taskScheduleDuration">${t.duration}</b> <small>工作日</small></strong></div>
-     <div><span>预计投入</span><strong><b id="taskScheduleEffort">${t.personDays.toFixed(1)}</b> <small>人天</small></strong></div>
-     <p id="taskScheduleReason" hidden></p>
-    </div>
+    <h2 id="taskDetailTitle" tabindex="0" title="双击修改任务名称">${esc(t.name)}</h2>
     <section class="task-detail-section">
-     <h3>${calendarIcon} 排期与资源</h3>
      <div class="form-grid">
       ${creating?`<label class="field task-wide">所属项目<select id="deliveryTaskProject">${state.projects.map(project=>`<option value="${esc(project.id)}" ${project.id===p.id?"selected":""}>${esc(project.name)}</option>`).join("")}</select></label>`:""}
       <label class="field">工期（工作日）<span class="task-unit"><input id="editTaskDuration" type="number" min="1" max="180" value="${t.duration}"><span>工作日</span></span></label>
-      <label class="field">人数<span class="task-unit"><input id="editTaskHeadcount" type="number" min="1" max="50" value="${t.headcount}"><span>人</span></span></label>
-      <div class="field"><span>开工规则</span><label class="task-start-option"><span class="task-switch"><input id="editTaskWeekend" type="checkbox" ${t.allowNonWorkdayStart?"checked":""}><span aria-hidden="true"></span></span>允许所选日期在非工作日开工</label></div>
-      <label class="field">最早开始日<input id="editTaskStart" type="date" value="${t.manualStart||""}"></label>
+      <div class="field">负责人<button type="button" class="task-owners-pick" id="editTaskOwners" data-action="edit-task-owners" data-project="${esc(p.id)}" data-id="${esc(t.id)}">${ownerSummary(t)}<span class="task-owners-chevron" aria-hidden="true">⌄</span></button></div>
      </div>
     </section>
     <section class="task-detail-section">
-     <h3>交付与说明</h3>
-     <label class="field">交付物（每行一项）<textarea id="editTaskDeliverables" rows="3">${esc((t.deliverables||[]).join("\n"))}</textarea></label>
+     <div class="deliverable-head"><span>交付物</span><button type="button" class="deliverable-add" data-action="add-deliverable" title="添加交付物" aria-label="添加交付物">＋</button></div>
+     <div id="editTaskDeliverables" class="deliverable-list"></div>
      <div id="editTaskAttachments" class="task-attachment-list" aria-label="交付附件"></div>
-     <label class="field">任务状态<select id="editTaskStatus" data-initial-status="${esc(projectTaskStatus(t))}">${taskStatuses.map(status=>`<option ${projectTaskStatus(t)===status?"selected":""}>${status}</option>`).join("")}</select></label>
-     <label class="field">任务说明<textarea id="editTaskNote" rows="3">${esc(t.note||"")}</textarea></label>
     </section>
    </div>
    <footer class="drawer-actions task-detail-footer">
@@ -713,7 +1079,38 @@ function dblclick(event){
  else total.dblclick(event);
 }
 
-function openTask(projectId,taskId){clearDeliveryDraft();state.selectedTask={projectId,taskId};renderOverlay();}
+function dayOverviewHtml(day){
+ const projects=visibleProjects();
+ const tasks=projects.flatMap(p=>p.tasks.map(t=>({...t,projectId:p.id,projectName:p.name,projectColor:p.color})));
+ const groups=dayProjectGroups(day,tasks);
+ const d=date(day);
+ const weekday=["星期日","星期一","星期二","星期三","星期四","星期五","星期六"][d.getDay()];
+ const sections=groups.map(group=>{
+  const rows=group.tasks.map(task=>{
+   const owners=(task.ownerIds||[]).map(id=>people.get(id)?.name).filter(Boolean);
+   const phase=phaseBy(task.phase,group.project);
+   const color=projectDayColor(group.project,task);
+   return `<button type="button" class="day-overview-task" data-action="open-task" data-project="${esc(task.projectId)}" data-id="${esc(task.id)}" style="--event-bg:${color};--event-text:${solidTextColor(color)}">
+    <span class="day-overview-name">${esc(task.name)}</span>
+    <span class="day-overview-meta">${esc(phase.name)} · ${esc(owners.length?owners.join("、"):"未指定负责人")}</span>
+   </button>`;
+  }).join("");
+  return `<section class="day-overview-project">
+   <h3>${esc(group.project?.name||"项目")}</h3>
+   ${rows}
+  </section>`;
+ }).join("");
+ const canAdd=!!getProject(state.activeProjectId);
+ return `<div class="dialog-back" data-action="close-modal"><section class="dialog day-overview" role="dialog" aria-modal="true" aria-labelledby="dayOverviewTitle" data-action="stop">
+  <div class="panel-head"><div><h2 id="dayOverviewTitle">${d.getMonth()+1}月${d.getDate()}日 ${weekday}</h2><p>这一天全部人员的任务</p></div><button type="button" class="btn-line" data-action="close-modal">关闭 ×</button></div>
+  <div class="day-overview-body">${sections||'<p class="day-overview-empty">这一天还没有任务</p>'}</div>
+  <div class="toolbar" style="justify-content:flex-end;margin-top:15px">
+   <button type="button" class="btn-line" data-action="close-modal">关闭</button>
+   ${canAdd?`<button type="button" class="btn" data-action="add-task-date" data-date="${esc(day)}">新增任务</button>`:""}
+  </div>
+ </section></div>`;
+}
+function openTask(projectId,taskId){clearDeliveryDraft();if(state.modal==="day"){state.modal=null;state.dayOverview=null;}state.selectedTask={projectId,taskId};renderOverlay();}
 function addTask(startDate=state.calendarFocusDate||`${state.calendarMonth}-01`){
  clearDeliveryDraft();
  if(state.activeProjectId==="all"){toast("请先在顶部选择一个具体项目，再添加任务");return;}
@@ -741,17 +1138,13 @@ function clearDeliveryDraft(){
  removedDeliveries.clear();
 }
 function deliveryItems(){
- return [...new Set(($("#editTaskDeliverables")?.value||"").split(/\n/).map(value=>value.trim()).filter(Boolean))];
+ return [...deliverableItems];
 }
-function selectedDeliveryTask(){
- const selection=state.selectedTask;
- return selection?.draft||getProject(selection?.projectId)?.tasks.find(task=>task.id===selection.taskId);
-}
-function updateDeliveryAttachments(){
+function renderDeliverableAttachments(){
  const container=$("#editTaskAttachments");
  if(!container)return;
  const stored=new Map((selectedDeliveryTask()?.deliveryAttachments||[]).map(entry=>[entry.item,entry]));
- container.innerHTML=clean(deliveryItems().map(item=>{
+ container.innerHTML=clean(deliverableItems.map(item=>{
   const picked=deliveryFiles.get(item),saved=removedDeliveries.has(item)?null:stored.get(item);
   const name=picked?.name||saved?.name;
   const extension=name?.match(/[^.]\.([a-z\d]{1,8})$/i)?.[1].toUpperCase();
@@ -764,9 +1157,68 @@ function updateDeliveryAttachments(){
    <div class="task-attachment-actions">
     <label class="task-upload-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M5 15v5h14v-5"/></svg>${name?"更换附件":"上传附件"}<input type="file" data-delivery-file="${esc(item)}" aria-label="上传附件 · ${esc(item)}"></label>
     ${name?`<button type="button" class="task-attachment-remove" data-action="remove-delivery-file" data-item="${esc(item)}" aria-label="移除附件 · ${esc(item)}">移除</button>`:""}
+    <button type="button" class="task-attachment-remove" data-action="remove-deliverable-item" data-item="${esc(item)}" aria-label="删除交付物 · ${esc(item)}" title="删除交付物">×</button>
    </div>
   </div>`;
  }).join(""));
+}
+function addDeliverableInput(){
+ const list=$("#editTaskDeliverables");
+ if(!list)return null;
+ const row=document.createElement("div");
+ row.className="deliverable-row";
+ const input=document.createElement("input");
+ input.type="text";
+ input.dataset.deliverableInput="";
+ input.setAttribute("aria-label","交付物");
+ input.placeholder="输入交付物名称，回车确认";
+ const remove=document.createElement("button");
+ remove.type="button";
+ remove.className="deliverable-remove";
+ remove.dataset.action="remove-deliverable";
+ remove.setAttribute("aria-label","移除交付物");
+ remove.title="移除";
+ remove.textContent="×";
+ input.addEventListener("keydown",event=>{
+  if(event.isComposing||event.key!=="Enter")return;
+  event.preventDefault();
+  commitDeliverable(input,row);
+ });
+ input.addEventListener("blur",()=>{
+  if(input.value.trim())commitDeliverable(input,row);
+  else{row.remove();updateDeliveryAttachments();}
+ });
+ remove.addEventListener("click",()=>{row.remove();updateDeliveryAttachments();});
+ row.append(input,remove);
+ list.appendChild(row);
+ updateDeliveryAttachments();
+ return row;
+}
+function addDeliverable(){
+ const row=addDeliverableInput();
+ row?.querySelector("input")?.focus();
+ return row;
+}
+function commitDeliverable(input,row){
+ const text=input.value.trim();
+ if(!text){row.remove();updateDeliveryAttachments();return;}
+ if(!deliverableItems.includes(text))deliverableItems.push(text);
+ row.remove();
+ renderDeliverableAttachments();
+}
+function renderDeliverableRows(items){
+ deliverableItems=Array.from(new Set((items||[]).map(item=>String(item).trim()).filter(Boolean)));
+ const list=$("#editTaskDeliverables");
+ if(list)list.replaceChildren();
+ renderDeliverableAttachments();
+}
+let deliverableItems=[];
+function selectedDeliveryTask(){
+ const selection=state.selectedTask;
+ return selection?.draft||getProject(selection?.projectId)?.tasks.find(task=>task.id===selection.taskId);
+}
+function updateDeliveryAttachments(){
+ renderDeliverableAttachments();
 }
 async function saveTaskWithDeliveries(element){
  if(savingTask)return;
@@ -784,8 +1236,7 @@ async function saveTaskWithDeliveries(element){
   }else if(old&&!removedDeliveries.has(item))attachments.push(old);
  }
  if(files.reduce((sum,[,file])=>sum+file.size,0)>50*1024*1024){toast("一次保存的附件不能超过 50 MB");return;}
- const statusField=$("#editTaskStatus");
- const manual=state.selectedTask.statusEdited||statusField.value!==statusField.dataset.initialStatus;
+ const manual=state.selectedTask.statusEdited;
  const tasks=project.tasks;
  const draft=state.selectedTask.draft;
  const updated={...task,...changes,deliveryAttachments:attachments};
@@ -812,11 +1263,12 @@ async function saveTaskWithDeliveries(element){
  }
 }
 function deliveryTaskForm(){
+ const status=$("#editTaskStatus")?.value||savedTaskStatus(selectedDeliveryTask()).replace("done","已完成");
  return {
   name:$("#editTaskName")?.value.trim()||$("#taskDetailTitle").textContent.trim()||"未命名任务",
-  status:$("#editTaskStatus").value,
+  status,
   deliverables:deliveryItems(),
-  note:$("#editTaskNote").value.trim(),
+  note:($("#editTaskNote")?.value||selectedDeliveryTask()?.note||"").trim(),
  };
 }
 function changeDeliveryTaskProject(id){
@@ -990,37 +1442,11 @@ function createProjectFromForm(){
 }
 function readTaskScheduleInputs(){
  return {
-  manualStart:$("#editTaskStart").value||null,
-  allowNonWorkdayStart:$("#editTaskWeekend").checked,
-  duration:Math.max(1,Number($("#editTaskDuration").value)||1),
-  headcount:Math.max(1,Number($("#editTaskHeadcount").value)||1),
+  duration:Math.max(1,Number($("#editTaskDuration")?.value)||1),
+  headcount:Math.max(1,Number($("#editTaskHeadcount")?.value)||selectedDeliveryTask()?.headcount||1),
  };
 }
-function previewTaskSchedule(){
- const selection=state.selectedTask;
- if(!selection)return;
- const project=getProject(selection.projectId);
- const tasks=project.tasks.map(task=>({...task}));
- if(selection.draft)tasks.push({...selection.draft});
- const task=tasks.find(item=>item.id===selection.taskId);
- if(!task)return;
- Object.assign(task,readTaskScheduleInputs());
- recalcProject({...project,tasks});
- let reason="";
- if(task.manualStart&&task.start!==task.manualStart){
-  reason=task.manualStart<project.startDate
-   ?" · 受项目启动日限制"
-   :tasks.some(dep=>task.deps.includes(dep.id)&&dep.end>=task.manualStart)
-    ?" · 需等待前置任务完成"
-    :" · 所选日期为非工作日，已顺延";
- }
- $("#taskScheduleLabel").textContent="预计排期";
- $("#taskScheduleDates").textContent=`${fmt(task.start)} – ${fmt(task.end)}`;
- $("#taskScheduleDuration").textContent=task.duration;
- $("#taskScheduleEffort").textContent=task.personDays.toFixed(1);
- $("#taskScheduleReason").textContent=reason.replace(/^ · /,"");
- $("#taskScheduleReason").hidden=!reason;
-}
+function previewTaskSchedule(){}
 function onAction(e){
  const el=e.target.closest("[data-action]");if(!el)return;const a=el.dataset.action;
  if(a.startsWith("people-")){people.action(a,el);return;}
@@ -1028,8 +1454,8 @@ function onAction(e){
  if(a==="stop"){e.stopPropagation();return;}
  if(a==="edit-task-owners"){
   const project=getProject(el.dataset.project);
-  const task=project?.tasks.find(item=>item.id===el.dataset.id);
-  if(task)view.ownerEditor={id:project.id,taskId:task.id,name:task.name,ids:task.ownerIds||[],people:people.all()};
+  const task=project?.tasks.find(item=>item.id===el.dataset.id)||(state.selectedTask?.draft?.id===el.dataset.id?state.selectedTask.draft:null);
+  if(task)view.ownerEditor={id:el.dataset.project,taskId:task.id,name:task.name,ids:task.ownerIds||[],people:people.all()};
   return;
  }
  if(a==="edit-owners"){
@@ -1087,9 +1513,14 @@ function onAction(e){
   }
   saveState();render();return;
  }
+ if(a==="open-day"){
+  const picked=el.dataset.date;
+  if(picked){state.calendarFocusDate=picked;state.calendarMonth=picked.slice(0,7);state.dayOverview=picked;state.modal="day";state.selectedTask=null;renderOverlay();}
+  return;
+ }
  if(a==="add-task-date"){
   const picked=el.dataset.date;
-  if(picked){state.calendarFocusDate=picked;state.calendarMonth=picked.slice(0,7);addTask(picked);}
+  if(picked){state.modal=null;state.dayOverview=null;state.calendarFocusDate=picked;state.calendarMonth=picked.slice(0,7);addTask(picked);}
   return;
  }
  if(a==="add-task"){addTask();return;}
@@ -1097,6 +1528,20 @@ function onAction(e){
  if(a==="open-task"){openTask(el.dataset.project,el.dataset.id);return;}
  if(savingTask&&["close-drawer","delete-task","save-task"].includes(a))return;
  if(a==="close-drawer"){clearDeliveryDraft();state.selectedTask=null;renderOverlay();return;}
+ if(a==="add-deliverable"){addDeliverable();return;}
+ if(a==="remove-deliverable"){
+  const row=el.closest(".deliverable-row");
+  if(row){row.remove();updateDeliveryAttachments();}
+  return;
+ }
+ if(a==="remove-deliverable-item"){
+  const item=el.dataset.item;
+  deliverableItems=deliverableItems.filter(value=>value!==item);
+  deliveryFiles.delete(item);
+  removedDeliveries.add(item);
+  updateDeliveryAttachments();
+  return;
+ }
  if(a==="remove-delivery-file"){
   deliveryFiles.delete(el.dataset.item);
   removedDeliveries.add(el.dataset.item);
@@ -1163,10 +1608,8 @@ function change(e){
   updateDeliveryAttachments();
   return;
  }
- if(e.target.id==="editTaskStatus"&&state.selectedTask){state.selectedTask.statusEdited=true;return;}
  if(e.target.id==="deliveryTaskProject"){changeDeliveryTaskProject(e.target.value);return;}
  if(state.page==="production")total.change(e);
- if(e.target.matches("#editTaskStart,#editTaskWeekend,#editTaskDuration,#editTaskHeadcount"))previewTaskSchedule();
  if(e.target.id==="projectFilter"){
   state.projectFilter=e.target.value;
   state.activeProjectId="all";
@@ -1195,10 +1638,49 @@ function change(e){
  if(e.target.id==="projectStatusFilter"){state.projectStatusFilter=e.target.value;render();return;}
 
 }
-function input(e){if(e.target.id==="editTaskDeliverables"&&!e.isComposing)updateDeliveryAttachments();if(state.page==="people")people.input(e);if(state.page==="production")total.input(e);if(e.target.id==="projectSearch"){const pos=e.target.selectionStart;state.projectSearch=e.target.value;view.content=clean(pageProjects());nextTick(()=>{const n=$("#projectSearch");n?.focus();n?.setSelectionRange(pos,pos);});}}
+function input(e){if(state.page==="people")people.input(e);if(state.page==="production")total.input(e);if(e.target.id==="projectSearch"){const pos=e.target.selectionStart;state.projectSearch=e.target.value;view.content=clean(pageProjects());nextTick(()=>{const n=$("#projectSearch");n?.focus();n?.setSelectionRange(pos,pos);});}}
+function setSession(user){
+ state.personId=user?.personId||"";
+ state.accountName=user?.displayName||user?.username||"";
+ state.accountId=user?.id||"";
+ state.accountRole=user?.role||"";
+ if(view.ready)render();
+}
+async function refreshLoginSession(){
+ const status=await authStatus();
+ if(status.user)setSession(status.user);
+}
+async function syncMemberAccounts(){
+ if(state.accountRole!=="admin"){
+  await people.refreshAccounts();
+  return;
+ }
+ const accounts=await people.refreshAccounts();
+ const pending=[];
+ for(const account of accounts){
+  if(account.personId&&people.get(account.personId))continue;
+  const person={id:crypto.randomUUID(),name:(account.displayName||account.username).slice(0,80),title:account.role==="admin"?"管理员":"成员",titleEnglish:"",department:""};
+  people.add(person);
+  pending.push({account,personId:person.id});
+ }
+ if(pending.length){
+  saveState();
+  await flush();
+  for(const item of pending)await updateAccount(item.account.id,{personId:item.personId});
+  await people.refreshAccounts();
+ }
+ await ensureDefaultAccounts();
+ await people.refreshAccounts();
+ await refreshLoginSession();
+}
+function toggleMineOnly(){
+ state.mineOnly=!state.mineOnly;
+ try{localStorage.setItem("timeline-mine-only",state.mineOnly?"1":"0");}catch{}
+ if(view.ready)render();
+}
 async function start(){
  try{
-  await loadState();render();registerMcp();view.ready=true;
+  await loadState();await syncMemberAccounts();render();registerMcp();view.ready=true;
   let statusDate=taskStatusDate();
   setInterval(()=>{
    const today=taskStatusDate();
@@ -1217,5 +1699,5 @@ function keydown(e){
   return;
  }
  if(state.page==="people")people.keydown(e);else total.keydown(e);}
-return {view,start,calendarPointerDown,saveOwners,permissionModules,permissionActions,defaultPermissions:makeDefaultPermissions(),savePermissions,selectSettingsProject,saveProjectSettings,removeSettingsProject,createSettingsProject,openProjectTimeline,click,change,input,submit,dblclick,keydown,focusout:total.focusout,exportDeliveryXlsx,exportXlsx,exportPdf,print:printTimeline};
+return {view,start,setSession,toggleMineOnly,calendarPointerDown,saveOwners,permissionModules,permissionActions,defaultPermissions:makeDefaultPermissions(),savePermissions,selectSettingsProject,saveProjectSettings,removeSettingsProject,createSettingsProject,openProjectTimeline,click,change,input,submit,dblclick,keydown,focusout:total.focusout,exportDeliveryXlsx,exportXlsx,exportPdf,print:printTimeline};
 }

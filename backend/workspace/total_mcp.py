@@ -372,7 +372,7 @@ def build_server(instructions: str | None = None) -> FastMCP:
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     def timeline_preview_total_timeline(project: TotalTimelineInput) -> dict[str, Any]:
-        """校验并预览一个总TIMELINE 项目（不写入）。返回任务数、类别、超期项与传播规划天数。"""
+        """校验并预览一个总TIMELINE 项目（不写入）。返回任务数、类别、超期项、传播规划天数与 non_workday_deadlines（落在周末/节假日的 deadline，提醒这些日期不算工作日）。"""
         close_old_connections()
         try:
             return import_total_timeline(project, preview=True)

@@ -32,7 +32,7 @@ class TaskInput(BaseModel):
     milestone: bool | None = Field(None, description="交付、签批等应重点标注的关键节点。")
     role: Role = "producer"
     earliest_start: date | None = Field(None, description="文件给出的最早日期。没有明确日期时留空。")
-    duration: int = Field(1, ge=1, le=500, description="预计工作日，至少 1 天。")
+    duration: int = Field(1, ge=1, le=500, description="预计工作日，至少 1 天；周六日/元旦/法定节假日/项目 holidays 自动跳过，不计入天数。")
     headcount: int = Field(1, ge=1, le=100)
     intensity: float = Field(1, ge=0.1, le=1)
     depends_on: list[Key] = Field(default_factory=list, description="前置任务的 key。")
@@ -75,9 +75,55 @@ class ScheduleInput(BaseModel):
         return self
 
 
+# 内置节假日：元旦 1/1 固定；春节 / 清明 / 劳动节 / 端午 / 中秋 / 国庆按年份表
+# （农历节日逐年不同，未列出的年份只按周日+项目 holidays 计算，可在 holidays 里手补）。
+BUILTIN_HOLIDAYS = {"01-01"}
+DATED_HOLIDAYS = {
+    # 2026
+    "2026-02-17", "2026-02-18", "2026-02-19", "2026-02-20", "2026-02-23",
+    "2026-04-06", "2026-05-01", "2026-06-19", "2026-09-25",
+    "2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05", "2026-10-06", "2026-10-07",
+    # 2027
+    "2027-02-06", "2027-02-07", "2027-02-08", "2027-02-09", "2027-02-10", "2027-02-11",
+    "2027-04-05", "2027-05-01", "2027-06-09", "2027-09-15",
+    "2027-10-01", "2027-10-02", "2027-10-03", "2027-10-04", "2027-10-05", "2027-10-06", "2027-10-07",
+    # 2028
+    "2028-01-26", "2028-01-27", "2028-01-28", "2028-01-29", "2028-02-02",
+    "2028-04-04", "2028-05-01", "2028-05-28", "2028-10-03",
+    "2028-10-01", "2028-10-02", "2028-10-03", "2028-10-04", "2028-10-05", "2028-10-06", "2028-10-07",
+}
+
+
+def _builtin_days(first_year, last_year):
+    """落在 [first_year, last_year] 区间的年份型节假日（date 对象）。"""
+    out = []
+    for iso in sorted(DATED_HOLIDAYS):
+        d = date.fromisoformat(iso)
+        if first_year <= d.year <= last_year:
+            out.append(d)
+    return out
+
+
+def is_builtin_holiday(day):
+    return day.strftime("%m-%d") in BUILTIN_HOLIDAYS or day.isoformat() in DATED_HOLIDAYS
+
+
+def is_holiday(day, holidays=()):
+    """周末 / 元旦 / 法定节假日 / 项目自定义 holidays 都算非工作日，不计入工期天数。"""
+    return day.weekday() >= 5 or day in holidays or is_builtin_holiday(day)
+
+
 def next_workday(day, holidays):
-    while day.weekday() >= 5 or day in holidays:
+    while day.weekday() >= 5 or day in holidays or is_builtin_holiday(day):
         day += timedelta(days=1)
+    return day
+
+
+def add_workdays(start, count, holidays):
+    """从 start 起按工作日推进 count 天（start 本身算第 1 天，必须已是工作日）。"""
+    day = start
+    for _ in range(max(0, count)):
+        day = next_workday(day + timedelta(days=1), holidays)
     return day
 
 
@@ -102,9 +148,9 @@ def build_project(schedule):
         start = max(schedule.start_date, task.earliest_start or schedule.start_date)
         for dep in task.depends_on:
             start = max(start, date.fromisoformat(results[dep]["end"]) + timedelta(days=1))
-        start = end = next_workday(start, holidays)
-        for _ in range(task.duration - 1):
-            end = next_workday(end + timedelta(days=1), holidays)
+        # start / end 都落在工作日上；工期按工作日算，周末 + 节假日 + 元旦都跳过
+        start = next_workday(start, holidays)
+        end = add_workdays(start, task.duration - 1, holidays)
         if end.year > 2200:
             raise ValueError(f"任务 {task.key} 超出了支持的排期日期范围。")
         days = Decimal(task.duration * task.headcount) * Decimal(str(task.intensity))
@@ -122,7 +168,11 @@ def build_project(schedule):
         "id": f"MCP-{schedule.project_key.lower()}", "name": schedule.name, "client": schedule.client,
         "type": schedule.project_type, "status": "待启动", "color": "#0f766e",
         "startDate": schedule.start_date.isoformat(), "deadline": schedule.deadline.isoformat(),
-        "holidays": [day.isoformat() for day in sorted(holidays)], "source": "AI MCP",
+        # 把内置法定节假日（年份型，含 01-01）也写进项目 holidays，前端 isHoliday 用同一份口径
+        "holidays": sorted({d.isoformat() for d in (
+            holidays | set(_builtin_days(schedule.start_date.year, schedule.deadline.year))
+            | {date(y, 1, 1) for y in range(schedule.start_date.year, schedule.deadline.year + 1)}
+        )}), "source": "AI MCP",
         "sourceFiles": schedule.source_files, "tasks": list(results.values()),
         **({"phases": [
             {"id": phase.key, "name": phase.name, "color": PHASE_COLORS[index % len(PHASE_COLORS)]}

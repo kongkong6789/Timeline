@@ -30,13 +30,20 @@ function heading(sheet, row, text, size) {
   sheet.getRow(row).height = size + 16
 }
 
+function paintFill(background) {
+  const hex = String(background || '').trim()
+  if (/^#[0-9a-fA-F]{6}$/.test(hex)) return fill(solidColor(hex))
+  if (/^#[0-9a-fA-F]{8}$/.test(hex)) return fill(tint(hex))
+  return fill('FFFFFFFF')
+}
+
 function paintTask(sheet, row, first, last, text, color, background, textColor) {
   if (first < last) sheet.mergeCells(row, first, row, last)
   const cell = sheet.getCell(row, first)
   cell.value = text
-  cell.font = { bold: true, size: 11, color: { argb: solidColor(textColor) } }
-  cell.fill = fill(tint(background))
-  cell.border = { left: { style: 'medium', color: { argb: solidColor(color) } } }
+  cell.font = { bold: true, size: 11, color: { argb: solidColor(textColor || '#ffffff') } }
+  cell.fill = paintFill(background)
+  cell.border = { left: { style: 'medium', color: { argb: solidColor(color || '#3159cf') } } }
   cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
   const lines = text.split('\n').reduce((total, part) => {
     // CJK characters occupy roughly twice the width of Latin characters.
@@ -65,9 +72,19 @@ function writeWeeks(sheet, calendar, weeks) {
         cell.value = new Date(date.dataset.date + 'T00:00:00Z')
         cell.numFmt = date.querySelector('.date-number').textContent.includes('/') ? 'm/d' : 'd'
       }
-      cell.fill = fill(date.classList.contains('today') ? 'FF202833' :
+      const isHoliday = date.classList.contains('holiday')
+      const isWeekend = date.classList.contains('weekend')
+      const filled = date.classList.contains('date-filled')
+      const filledBg = (date.style.getPropertyValue('--event-bg') || '').replace('#', '').toUpperCase()
+      const filledText = (date.style.getPropertyValue('--event-text') || '').replace('#', '').toUpperCase()
+      cell.fill = fill(filled && filledBg ? `FF${filledBg}` :
+        date.classList.contains('today') ? 'FF202833' :
+        isHoliday || isWeekend ? 'FFDFE1E4' :
         date.classList.contains('outside') ? 'FFF5F7FA' : 'FFFFFFFF')
-      cell.font = { bold: true, color: { argb: date.classList.contains('today') ? 'FFFFFFFF' : 'FF68717C' } }
+      cell.font = { bold: true, color: { argb: filled && filledText ? `FF${filledText}` :
+        date.classList.contains('today') ? 'FFFFFFFF' :
+        date.classList.contains('outside') ? 'FFB7BBC1' :
+        isHoliday || isWeekend ? 'FF6E757C' : 'FF68717C' } }
       cell.alignment = { horizontal: 'left', indent: 1, vertical: 'middle' }
       cell.border = { top: line, left: line, right: line }
     }
@@ -79,6 +96,16 @@ function writeWeeks(sheet, calendar, weeks) {
       sheet.getRow(row + lane).height = 30
       for (let col = 1; col <= columns; col++) {
         sheet.getCell(row + lane, col).border = { left: line, right: line }
+      }
+    }
+    // 周末 / 节假日列整列铺灰（事件格除外，事件格保留自己的颜色）
+    const shades = [...week.querySelectorAll('.weekend-shade')]
+    for (const shade of shades) {
+      const col = Math.round(parseFloat(shade.style.left) / (100 / 7)) + 1
+      const argb = 'FFDFE1E4'
+      for (let lane = 1; lane <= lanes; lane++) {
+        const cell = sheet.getCell(row + lane, col)
+        if (!cell.value && !cell.isMerged) cell.fill = fill(argb)
       }
     }
     for (const event of events) {
@@ -120,7 +147,11 @@ export async function buildCalendarWorkbook(calendar, phases) {
     pageSetup: { fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9, orientation: 'landscape' }
   })
   sheet.columns = Array.from({ length: columns }, () => ({ width: 23 }))
-  heading(sheet, 1, calendar.querySelector('.calendar-heading h1').textContent, 17)
+  const brand = calendar.querySelector('.calendar-heading-brand')?.textContent?.trim() || ''
+  const projectName = calendar.querySelector('.calendar-heading h1')?.textContent?.trim() || ''
+  const range = calendar.querySelector('.calendar-heading-range')?.textContent?.trim() || ''
+  const title = [brand, projectName].filter(Boolean).join(' · ')
+  heading(sheet, 1, [title, range].filter(Boolean).join('   ') || projectName, 17)
   const legendRow = days ? writeDay(sheet, calendar) : writeWeeks(sheet, calendar, weeks)
   for (const [index, phase] of phases.entries()) {
     const cell = sheet.getCell(legendRow + Math.floor(index / columns), index % columns + 1)

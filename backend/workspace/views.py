@@ -11,6 +11,7 @@ from io import BytesIO
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
 
+from .auth import require_account
 from .models import DeliveryAttachment, Workspace
 
 SEED = json.loads(Path(__file__).with_name("seed.json").read_text(encoding="utf-8"))
@@ -204,6 +205,9 @@ def valid_payload(data):
 @ensure_csrf_cookie
 @require_http_methods(["GET", "PUT", "POST"])
 def workspace(request):
+    _, error = require_account(request)
+    if error:
+        return error
     if request.method == "GET":
         record, _ = Workspace.objects.get_or_create(pk=1, defaults=SEED)
         response = JsonResponse({
@@ -252,6 +256,9 @@ def workspace(request):
 
 @require_http_methods(["GET"])
 def delivery_attachment(request, attachment_id):
+    _, error = require_account(request)
+    if error:
+        return error
     attachment = get_object_or_404(DeliveryAttachment, pk=attachment_id)
     response = FileResponse(BytesIO(attachment.content), as_attachment=True,
                             filename=attachment.name, content_type="application/octet-stream")

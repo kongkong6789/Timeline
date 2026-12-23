@@ -6,7 +6,7 @@ let savedSnapshot
 const pendingFiles = new Map()
 
 async function request(init) {
-  const response = await fetch('/api/workspace/', init)
+  const response = await fetch('/api/workspace/', { credentials: 'same-origin', ...init })
   const data = await response.json().catch(() => ({}))
   if (!response.ok) {
     throw new Error(data.error || `接口返回 HTTP ${response.status}`)

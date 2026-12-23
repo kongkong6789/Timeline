@@ -59,3 +59,34 @@ class ScheduleImportTests(TestCase):
         with self.assertRaisesRegex(ValueError, "未定义阶段"):
             import_schedule(self.payload)
         self.assertFalse(Workspace.objects.exists())
+
+    def test_weekend_and_holidays_are_skipped_in_duration(self):
+        payload = {
+            "project_key": "test-holiday",
+            "name": "跨元旦排期",
+            "start_date": "2026-12-28",
+            "deadline": "2027-01-06",
+            "tasks": [{"key": "a", "name": "跨元旦任务", "earliest_start": "2026-12-31", "duration": 3}],
+        }
+        preview = import_schedule(payload, preview=True)
+        task = preview["tasks"][0]
+        # 12-31 周四(1) → 1-1 元旦跳过 → 1-2/1-3 周末 → 1-4 周一(2) → 1-5 周二(3)
+        self.assertEqual((task["start"], task["end"]), ("2026-12-31", "2027-01-05"))
+        self.assertFalse(preview["overdue"])
+        project = import_schedule(payload)
+        record = Workspace.objects.get(pk=1).projects[-1]
+        self.assertIn("2027-01-01", record["holidays"])
+        self.assertIn("2027-02-08", record["holidays"])  # 2027 春节
+        self.assertEqual(project["planned_end"], "2027-01-05")
+
+    def test_deadline_on_holiday_is_overdue(self):
+        payload = {
+            "project_key": "test-holiday-deadline",
+            "name": "截止日落在元旦",
+            "start_date": "2026-12-28",
+            "deadline": "2027-01-01",
+            "tasks": [{"key": "a", "name": "跨元旦任务", "earliest_start": "2026-12-28", "duration": 5}],
+        }
+        preview = import_schedule(payload, preview=True)
+        self.assertEqual(preview["planned_end"], "2027-01-04")
+        self.assertTrue(preview["overdue"])

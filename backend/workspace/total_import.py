@@ -9,6 +9,7 @@ from django.db import transaction
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .models import Workspace
+from .schedule_import import is_holiday
 from .views import SEED, valid_date, valid_total_timeline
 
 MAX_PROPAGATION_DAYS = 120
@@ -194,11 +195,17 @@ def summarize(project: dict[str, Any]) -> dict[str, Any]:
     tasks = project["tasks"]
     today = date.today().isoformat()
     overdue = []
+    non_workday = []
     for task in tasks:
         deadline = (task.get("deadline") or "").strip()
         day = deadline.split()[0].split("（")[0].split("(")[0] if deadline else ""
-        if day and valid_date(day) and day < today and task.get("status") != "已完成":
-            overdue.append({"name": task["subcategory"], "deadline": deadline})
+        if day and valid_date(day):
+            if day < today and task.get("status") != "已完成":
+                overdue.append({"name": task["subcategory"], "deadline": deadline})
+            # 总TIMELINE 是表格展示，不做日期推算；但周末/节假日的 deadline 提醒一下（排期时不算工作日）
+            d = date.fromisoformat(day)
+            if is_holiday(d):
+                non_workday.append({"name": task["subcategory"], "deadline": deadline})
     return {
         "project_id": project["id"],
         "name": project["name"],
@@ -207,8 +214,15 @@ def summarize(project: dict[str, Any]) -> dict[str, Any]:
         "start_date": project["startDate"],
         "end_date": project["endDate"],
         "overdue": overdue,
+        "non_workday_deadlines": non_workday,
         "plan_days": len(project["propagation"]["dates"]),
     }
+
+
+def _with_summary(result: dict[str, Any]) -> dict[str, Any]:
+    """preview 返回加一层摘要（overdue / non_workday_deadlines），不破坏原 project 字段。"""
+    summary = summarize(result["project"])
+    return {**summary, "project": result["project"]}
 
 
 def import_total_timeline(payload: TotalTimelineInput, *, preview: bool = False, replace_existing: bool = False) -> dict[str, Any]:

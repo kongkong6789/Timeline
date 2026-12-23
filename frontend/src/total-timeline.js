@@ -90,6 +90,7 @@ function ttSubcategoryOptions(category,selected){
 
 function ttTaskMatches(task){
  const q=(productionUI.search||"").trim().toLowerCase();
+ if(state.mineOnly&&(!state.personId||task.ownerId!==state.personId))return false;
  if(productionUI.category!=="all"&&task.category!==productionUI.category)return false;
  if(!q)return true;
  return [task.category,task.subcategory,task.publish,task.deadline,people.get(task.ownerId)?.name||task.owner,task.detail,task.status].join(" ").toLowerCase().includes(q);
