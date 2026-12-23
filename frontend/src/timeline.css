@@ -646,7 +646,7 @@ th{font-size:11px}
 
 /* 重要节点（milestone）：实色块 + 白字 + 小星标 */
 .calendar-reference-grid .calendar-event.milestone-event{font-weight:650;border-radius:6px;box-shadow:0 0 0 1px rgba(0,0,0,.08)}
-.calendar-reference-grid .calendar-event.milestone-event .event-name{color:var(--event-text)}
+.calendar-reference-grid .calendar-event.milestone-event .event-name{color:var(--event-text);font-weight:900;font-size:14px}
 .calendar-reference-grid .calendar-event.milestone-event .event-name b{margin-right:3px;font-weight:400;opacity:.9}
 
 /* 表头：品牌 + 项目名 + 日期范围 */

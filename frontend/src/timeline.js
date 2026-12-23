@@ -732,13 +732,12 @@ function renderCalendarTaskBar(seg,multi=state.activeProjectId==="all"){
  const t=seg.t,p=getProject(t.projectId),phase=phaseBy(t.phase,p),color=phase.color;
  const label=multi?`${p?.name||"项目"} · ${phase.name}`:"";
  const milestone=isMilestoneTask(t);
- const dayBlock=!!seg.day;
  const confirmed=taskDeliveryConfirmed(t);
  const style=milestone
   ?`--project-color:${color};--event-bg:${color};--event-text:#ffffff`
   :`--project-color:${color};--event-bg:${color}20;--event-text:${stageTextColor(color)}`;
  const nameText=`${milestone?`<b aria-hidden="true">★</b>`:""}${esc(t.name)}${confirmed?`<i class="day-confirmed" aria-hidden="true">✓已确认</i>`:""}`;
- return `<button type="button" class="calendar-event ${multi?"multi-project-event":"single-project-event"}${milestone?" milestone-event":""}${dayBlock?" day-block":""}${confirmed?" is-confirmed":""}" data-action="open-task" data-project="${esc(t.projectId)}" data-id="${esc(t.id)}"${dayBlock?` data-day="${esc(seg.day)}"`:""} style="grid-column:${seg.startCol}/${seg.endCol};grid-row:${seg.lane+1};${style}" title="${esc(p?.name||"项目")} · ${esc(phase.name)} · ${esc(t.name)} · ${esc(projectTaskStatus(t))}${milestone?" · 重要节点":""}${confirmed?" · 附件已上传并确认":""}">${multi&&!dayBlock?`<span class="event-project">${esc(label)}</span>`:""}<span class="event-name">${nameText}</span></button>`;
+ return `<button type="button" class="calendar-event ${multi?"multi-project-event":"single-project-event"}${milestone?" milestone-event":""}${confirmed?" is-confirmed":""}" data-action="open-task" data-project="${esc(t.projectId)}" data-id="${esc(t.id)}" style="grid-column:${seg.startCol}/${seg.endCol};grid-row:${seg.lane+1};${style}" title="${esc(p?.name||"项目")} · ${esc(phase.name)} · ${esc(t.name)} · ${esc(projectTaskStatus(t))}${milestone?" · 重要节点":""}${confirmed?" · 附件已上传并确认":""}">${multi?`<span class="event-project">${esc(label)}</span>`:""}<span class="event-name">${nameText}</span></button>`;
 }
 function renderCalendarEvents(weekStart,tasks,multi,holidays,viewStart,viewEnd,monthFilter){
  const weekEnd=addDays(weekStart,6);
@@ -746,9 +745,16 @@ function renderCalendarEvents(weekStart,tasks,multi,holidays,viewStart,viewEnd,m
  tasks.forEach(t=>{
   if(!t.start||!t.end||t.end<weekStart||t.start>weekEnd)return;
   const included=spanWorkdays(t).filter(day=>day>=weekStart&&day<=weekEnd&&(!viewStart||day>=viewStart)&&(!viewEnd||day<=viewEnd));
-  if(!included.length)return;
-  const startCol=diff(weekStart,included[0])+1,endCol=diff(weekStart,included[included.length-1])+2;
-  segs.push({t,startCol,endCol,included});
+  // Merge consecutive scheduled days, leaving actual gaps and week boundaries intact.
+  let run;
+  for(const day of included){
+   const col=diff(weekStart,day)+1;
+   if(run&&run.endCol===col)run.endCol++;
+   else{
+    run={t,startCol:col,endCol:col+1};
+    segs.push(run);
+   }
+  }
  });
  segs.sort((a,b)=>a.startCol-b.startCol||b.endCol-a.endCol);
  const laneEnds=[];
@@ -760,16 +766,7 @@ function renderCalendarEvents(weekStart,tasks,multi,holidays,viewStart,viewEnd,m
  });
  const laneCount=Math.max(1,laneEnds.length);
  let html=`<div class="event-lanes" style="grid-template-rows:repeat(${laneCount},var(--calendar-event-row))">${weekShadeHtml(weekStart,7,holidays)}`;
- segs.forEach(seg=>{
-  if(seg.included.length===1){
-   html+=renderCalendarTaskBar(seg,multi);
-   return;
-  }
-  for(const day of seg.included){
-   const col=diff(weekStart,day)+1;
-   html+=renderCalendarTaskBar({...seg,startCol:col,endCol:col+1,day},multi);
-  }
- });
+ for(const seg of segs)html+=renderCalendarTaskBar(seg,multi);
  html+='</div>';
  return html;
 }
