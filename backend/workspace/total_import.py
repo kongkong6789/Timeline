@@ -9,6 +9,7 @@ from django.db import transaction
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .models import Workspace
+from .owners import matching_owner, owner_display
 from .schedule_import import is_holiday
 from .views import SEED, valid_date, valid_total_timeline
 
@@ -161,11 +162,20 @@ def _propagation(start: date, end: date, phases: list[PhaseInput]) -> dict[str, 
     }
 
 
-def build_total_timeline(payload: TotalTimelineInput) -> dict[str, Any]:
+def _workspace_people() -> list[dict]:
+    """读工作区人员名单，用于把 owner 文本匹配到人员 id。"""
+    record = Workspace.objects.filter(pk=1).first()
+    return [person for person in ((record.people if record else None) or []) if isinstance(person, dict)]
+
+
+def build_total_timeline(payload: TotalTimelineInput, people: list[dict] | None = None) -> dict[str, Any]:
     start = date.fromisoformat(payload.start_date)
     end = date.fromisoformat(payload.end_date)
+    people = people if people is not None else _workspace_people()
     tasks = []
     for index, item in enumerate(payload.tasks, start=1):
+        owner_text = item.owner.strip()
+        person = matching_owner(owner_text, people) if owner_text else None
         tasks.append({
             # 确定性 ID：同项目同内容重复提交时结果完全一致，才能做幂等重试
             "id": f"TT-TASK-{payload.project_id.strip()}-{index:03d}",
@@ -173,8 +183,9 @@ def build_total_timeline(payload: TotalTimelineInput) -> dict[str, Any]:
             "subcategory": item.resolved_subcategory(),
             "publish": item.publish.strip(),
             "deadline": item.deadline.strip(),
-            "ownerId": "",
-            "owner": item.owner.strip(),
+            # 负责人能匹配到工作区人员就写 ownerId（前端下拉按 id 找），匹配不到保留原文
+            "ownerId": str(person.get("id", "")) if person else "",
+            "owner": owner_display(person, owner_text),
             "detail": item.detail.strip(),
             "status": item.status,
         })
@@ -236,6 +247,7 @@ def import_total_timeline(payload: TotalTimelineInput, *, preview: bool = False,
         existing = next((item for item in current if item["id"] == project["id"]), None)
         if existing and existing != project and not replace_existing:
             raise ValueError(f"总TIMELINE 项目 {project['id']} 已存在。更新时使用 replace_existing=true，或换一个 project_id。")
+        before_totals = list(record.total_timeline or [])
         if existing != project:
             if existing is None:
                 current.append(project)
@@ -246,6 +258,12 @@ def import_total_timeline(payload: TotalTimelineInput, *, preview: bool = False,
             record.total_timeline = current
             record.revision += 1
             record.save(update_fields=["total_timeline", "revision"])
+            try:
+                from .history import record_changes
+                record_changes("导入", before_totals=before_totals, after_totals=record.total_timeline,
+                               action="编辑", source="cli")
+            except Exception:  # noqa: BLE001
+                pass
     return {**summarize(project), "revision": record.revision, "changed": existing != project}
 
 

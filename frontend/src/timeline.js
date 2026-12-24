@@ -7,6 +7,7 @@ import { nextTick, reactive } from 'vue'
 import DOMPurify from 'dompurify'
 import { loadWorkspace, queueSave, flush } from './workspace.js'
 import { authStatus, ensureDefaultAccounts, updateAccount } from './auth.js'
+import { uid } from './uid.js'
 
 export function useTimeline() {
 const $ = s => document.querySelector(s);
@@ -1038,7 +1039,7 @@ function taskDetail(p,t){
      <div class="form-grid">
       ${creating?`<label class="field task-wide">所属项目<select id="deliveryTaskProject">${state.projects.map(project=>`<option value="${esc(project.id)}" ${project.id===p.id?"selected":""}>${esc(project.name)}</option>`).join("")}</select></label>`:""}
       <label class="field">工期（工作日）<span class="task-unit"><input id="editTaskDuration" type="number" min="1" max="180" value="${t.duration}"><span>工作日</span></span></label>
-      <div class="field">负责人<button type="button" class="task-owners-pick" id="editTaskOwners" data-action="edit-task-owners" data-project="${esc(p.id)}" data-id="${esc(t.id)}">${ownerSummary(t)}<span class="task-owners-chevron" aria-hidden="true">⌄</span></button></div>
+      <div class="field" data-delivery-field="owner">负责人<button type="button" class="task-owners-pick" id="editTaskOwners" data-action="edit-task-owners" data-project="${esc(p.id)}" data-id="${esc(t.id)}">${ownerSummary(t)}<span class="task-owners-chevron" aria-hidden="true">⌄</span></button></div>
      </div>
     </section>
     <section class="task-detail-section">
@@ -1124,7 +1125,7 @@ function addDeliveryTask(){
  clearDeliveryDraft();
  const project=visibleProjects()[0];
  if(!project)return;
- const draft={id:"TASK-"+crypto.randomUUID(),name:"新建任务",phase:projectPhases(project)[0].id,role:"producer",manualStart:null,duration:2,headcount:1,intensity:1,deps:[],deliverables:[],note:""};
+ const draft={id:"TASK-"+uid(),name:"新建任务",phase:projectPhases(project)[0].id,role:"producer",manualStart:null,duration:2,headcount:1,intensity:1,deps:[],deliverables:[],note:""};
  recalcProject({...project,tasks:[...project.tasks.map(task=>({...task})),draft]});
  state.selectedTask={projectId:project.id,taskId:draft.id,draft};
  renderOverlay();
@@ -1230,7 +1231,7 @@ async function saveTaskWithDeliveries(element){
   const file=deliveryFiles.get(item);
   const old=(task.deliveryAttachments||[]).find(entry=>entry.item===item);
   if(file){
-   const id=crypto.randomUUID();
+   const id=uid();
    files.push([id,file]);
    attachments.push({id,item,name:file.name});
   }else if(old&&!removedDeliveries.has(item))attachments.push(old);
@@ -1264,11 +1265,15 @@ async function saveTaskWithDeliveries(element){
 }
 function deliveryTaskForm(){
  const status=$("#editTaskStatus")?.value||savedTaskStatus(selectedDeliveryTask()).replace("done","已完成");
+ // 任务详情里的负责人是独立按钮（ownerIds）。表单重建任务时如果不带上它，
+ // 保存一次任务就会把已指定的负责人清空；有负责人字段时原样带回。
+ const ownerIds=selectedDeliveryTask()?.ownerIds;
  return {
   name:$("#editTaskName")?.value.trim()||$("#taskDetailTitle").textContent.trim()||"未命名任务",
   status,
   deliverables:deliveryItems(),
   note:($("#editTaskNote")?.value||selectedDeliveryTask()?.note||"").trim(),
+  ...($("[data-delivery-field='owner']")&&Array.isArray(ownerIds)?{ownerIds:[...ownerIds]}:{}),
  };
 }
 function changeDeliveryTaskProject(id){
@@ -1659,7 +1664,7 @@ async function syncMemberAccounts(){
  const pending=[];
  for(const account of accounts){
   if(account.personId&&people.get(account.personId))continue;
-  const person={id:crypto.randomUUID(),name:(account.displayName||account.username).slice(0,80),title:account.role==="admin"?"管理员":"成员",titleEnglish:"",department:""};
+  const person={id:uid(),name:(account.displayName||account.username).slice(0,80),title:account.role==="admin"?"管理员":"成员",titleEnglish:"",department:""};
   people.add(person);
   pending.push({account,personId:person.id});
  }
@@ -1699,5 +1704,6 @@ function keydown(e){
   return;
  }
  if(state.page==="people")people.keydown(e);else total.keydown(e);}
-return {view,start,setSession,toggleMineOnly,calendarPointerDown,saveOwners,permissionModules,permissionActions,defaultPermissions:makeDefaultPermissions(),savePermissions,selectSettingsProject,saveProjectSettings,removeSettingsProject,createSettingsProject,openProjectTimeline,click,change,input,submit,dblclick,keydown,focusout:total.focusout,exportDeliveryXlsx,exportXlsx,exportPdf,print:printTimeline};
+async function reloadWorkspace(){await loadState();render();}
+return {view,start,reloadWorkspace,setSession,toggleMineOnly,calendarPointerDown,saveOwners,permissionModules,permissionActions,defaultPermissions:makeDefaultPermissions(),savePermissions,selectSettingsProject,saveProjectSettings,removeSettingsProject,createSettingsProject,openProjectTimeline,click,change,input,submit,dblclick,keydown,focusout:total.focusout,exportDeliveryXlsx,exportXlsx,exportPdf,print:printTimeline};
 }

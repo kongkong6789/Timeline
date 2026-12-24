@@ -15,11 +15,12 @@ async function request(init) {
 }
 
 export async function loadWorkspace(onStatus) {
-  report = onStatus
+  // 可选回调：不传时保持上一次的 report（避免历史页等二次加载把 report 设成 undefined）
+  if (typeof onStatus === 'function') report = onStatus
   const data = await request()
   revision = data.revision
   savedSnapshot = JSON.stringify({ projects: data.projects, permissions: data.permissions, totalTimeline: data.totalTimeline, people: data.people })
-  report('数据库已连接')
+  if (typeof report === 'function') report('数据库已连接')
   return data
 }
 
@@ -40,7 +41,7 @@ export async function flush() {
 }
 
 async function saveQueued() {
-  report('正在保存…')
+  if (typeof report === 'function') report('正在保存…')
   try {
     while (queued !== savedSnapshot) {
       const snapshot = queued
@@ -61,9 +62,9 @@ async function saveQueued() {
       revision = data.revision
       savedSnapshot = snapshot
     }
-    report('已保存到数据库')
+    if (typeof report === 'function') report('已保存到数据库')
   } catch (error) {
-    report(`保存失败 · ${error.message}`)
+    if (typeof report === 'function') report(`保存失败 · ${error.message}`)
     throw error
   }
 }

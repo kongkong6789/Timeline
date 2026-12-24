@@ -371,8 +371,28 @@ def build_server(instructions: str | None = None) -> FastMCP:
             close_old_connections()
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+    def timeline_list_people() -> dict[str, Any]:
+        """列出工作区人员（姓名 / 职位 / 部门 / 人员 id），供 AI 把负责人姓名对应到任务 owner 上。"""
+        close_old_connections()
+        try:
+            from .models import Workspace
+
+            record = Workspace.objects.filter(pk=1).first()
+            people = [p for p in ((record.people if record else None) or []) if isinstance(p, dict)]
+            return {"people": [
+                {"id": p.get("id", ""), "name": p.get("name", ""), "title": p.get("title", ""),
+                 "titleEnglish": p.get("titleEnglish", ""), "department": p.get("department", "")}
+                for p in people
+            ]}
+        finally:
+            close_old_connections()
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     def timeline_preview_total_timeline(project: TotalTimelineInput) -> dict[str, Any]:
-        """校验并预览一个总TIMELINE 项目（不写入）。返回任务数、类别、超期项、传播规划天数与 non_workday_deadlines（落在周末/节假日的 deadline，提醒这些日期不算工作日）。"""
+        """校验并预览一个总TIMELINE 项目（不写入）。返回任务数、类别、超期项、传播规划天数与 non_workday_deadlines（落在周末/节假日的 deadline，提醒这些日期不算工作日）。
+
+        owner 字段写负责人姓名即可，后端会自动匹配工作区人员并把 ownerId 填上（匹配不到保留原文）。
+        """
         close_old_connections()
         try:
             return import_total_timeline(project, preview=True)

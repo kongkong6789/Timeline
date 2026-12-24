@@ -2,6 +2,7 @@ from django.urls import path
 
 from .auth import auth_account, auth_accounts, auth_default_accounts, auth_login, auth_logout, auth_password, auth_setup, auth_status
 from .views import delivery_attachment, workspace
+from .history_api import history_list, history_detail, history_restore
 
 urlpatterns = [
     path("api/auth/status/", auth_status),
@@ -14,4 +15,7 @@ urlpatterns = [
     path("api/auth/accounts/<uuid:account_id>/", auth_account),
     path("api/workspace/", workspace),
     path("api/workspace/attachments/<uuid:attachment_id>/", delivery_attachment),
+    path("api/history/", history_list),
+    path("api/history/<int:entry_id>/", history_detail),
+    path("api/history/<int:entry_id>/restore/", history_restore),
 ]

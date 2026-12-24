@@ -11,7 +11,7 @@ from io import BytesIO
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
 
-from .auth import require_account
+from .auth import current_account, require_account
 from .models import DeliveryAttachment, Workspace
 
 SEED = json.loads(Path(__file__).with_name("seed.json").read_text(encoding="utf-8"))
@@ -239,6 +239,7 @@ def workspace(request):
            or len(files.getlist(key)) != 1 for key, file in files.items()):
         return JsonResponse({"error": "附件必须对应交付物，单个文件最多 25 MB，每次合计最多 50 MB。"}, status=400)
     with transaction.atomic():
+        before = Workspace.objects.filter(pk=1).values("projects", "total_timeline").first() or {}
         updated = Workspace.objects.filter(pk=1, revision=revision).update(
             revision=revision + 1, projects=data["projects"], permissions=data["permissions"], **extra,
         )
@@ -251,7 +252,26 @@ def workspace(request):
         for key, file in files.items():
             DeliveryAttachment.objects.create(id=key, name=references[key], content=file.read())
         DeliveryAttachment.objects.exclude(pk__in=references).delete()
+        record_history(request, before, data)
     return JsonResponse({"revision": revision + 1})
+
+
+def record_history(request, before, data):
+    """把本次保存涉及的项目/总TIMELINE 各记一条历史（同一事务内，失败不影响保存）。"""
+    try:
+        from .history import record_changes
+        account = current_account(request)
+        actor = (account.display_name or account.username or "") if account else ""
+        record_changes(
+            actor,
+            before_projects=before.get("projects") or [],
+            after_projects=data.get("projects") or [],
+            before_totals=before.get("total_timeline") or [],
+            after_totals=data.get("totalTimeline", before.get("total_timeline") or []),
+            action="编辑", source="web",
+        )
+    except Exception:  # noqa: BLE001 —— 历史记录失败不能影响正常保存
+        pass
 
 
 @require_http_methods(["GET"])

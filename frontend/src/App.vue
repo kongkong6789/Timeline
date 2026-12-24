@@ -1,9 +1,11 @@
 <script setup>
-import { computed, onMounted, ref } from "vue"
+import { computed, onMounted, ref, watch } from "vue"
 import ProjectOwners from "./ProjectOwners.vue"
 import ProjectSettings from "./ProjectSettings.vue"
 import TaskDelivery from "./TaskDelivery.vue"
 import AccessControl from "./AccessControl.vue"
+import HistoryPanel from "./HistoryPanel.vue"
+import { loadWorkspace } from "./workspace.js"
 import WorkspaceHeader from "./WorkspaceHeader.vue"
 import LoginScreen from "./LoginScreen.vue"
 import SidebarAccount from "./SidebarAccount.vue"
@@ -13,9 +15,15 @@ import { useTimeline } from "./timeline.js"
 const { view, start, setSession, toggleMineOnly, calendarPointerDown, saveOwners, click, change, input, submit, dblclick, keydown, focusout, exportDeliveryXlsx, exportXlsx, exportPdf, print,
   permissionModules, permissionActions, defaultPermissions, savePermissions,
   selectSettingsProject, saveProjectSettings, removeSettingsProject,
-  createSettingsProject, openProjectTimeline } = useTimeline()
+  createSettingsProject, openProjectTimeline, reloadWorkspace } = useTimeline()
 const projectSettings = ref(null)
 const taskDelivery = ref(null)
+const historyRef = ref(null)
+const historyKind = ref("project")
+const historyId = ref("")
+const historyProjects = ref([])
+const historyTotals = ref([])
+const historyPeople = ref([])
 const authReady = ref(false)
 const setupRequired = ref(false)
 const user = ref(null)
@@ -30,6 +38,7 @@ const navigation = [
     { id: "production", title: "总TIMELINE", icon: "▤" },
     { id: "projects", title: "项目列表", icon: "▣" },
     { id: "tasks", title: "任务与交付物", icon: "☷" },
+    { id: "history", title: "历史版本", icon: "◷" },
   ] },
   { title: "配置", items: [
     { id: "settings", title: "项目设置", icon: "⚙" },
@@ -39,7 +48,7 @@ const navigation = [
 ]
 const pageTitle = computed(() => navigation.flatMap(group => group.items).find(item => item.id === view.page)?.title ?? "项目 TIMELINE")
 const projectPicker = computed(() => {
-  if (["projects", "people", "permissions"].includes(view.page)) return null
+  if (["projects", "people", "permissions", "history"].includes(view.page)) return null
   if (view.page === "settings") {
     if (!view.settingsProject) return null
     return { id: "settingsProjectSelect", label: "当前项目", value: view.settingsProject.id, options: view.projects }
@@ -99,6 +108,32 @@ async function savePassword() {
     passwordError.value = error.message
   }
 }
+async function loadHistoryIndex() {
+  try {
+    const data = await loadWorkspace()
+    historyProjects.value = (data.projects || []).map(p => ({ id: p.id, name: p.name }))
+    historyTotals.value = (data.totalTimeline || []).map(t => ({ id: t.id, name: t.name }))
+    historyPeople.value = data.people || []
+    if (!historyProjects.value.some(p => p.id === historyId.value) && !historyTotals.value.some(t => t.id === historyId.value)) {
+      historyKind.value = "project"
+      historyId.value = historyProjects.value[0]?.id || ""
+    }
+  } catch (error) {
+    view.message = "历史版本加载失败：" + error.message
+  }
+}
+function onHistorySelect(payload) {
+  historyKind.value = payload.kind
+  historyId.value = payload.id
+}
+async function onHistoryRestored() {
+  view.message = "已还原到选中的历史版本"
+  await reloadWorkspace()
+  await loadHistoryIndex()
+}
+watch(() => view.page, page => {
+  if (page === "history") loadHistoryIndex()
+})
 onMounted(async () => {
   try {
     const status = await authStatus()
@@ -140,6 +175,10 @@ onMounted(async () => {
   </div>
   <div v-else-if="view.page === 'tasks'" class="content" id="appContent">
    <TaskDelivery ref="taskDelivery" :projects="view.deliveryProjects" :scope="view.scope" :scope-name="view.scopeName" />
+  </div>
+  <div v-else-if="view.page === 'history'" class="content" id="appContent">
+   <HistoryPanel ref="historyRef" :projects="historyProjects" :totals="historyTotals" :people="historyPeople"
+    :active-kind="historyKind" :active-id="historyId" @select="onHistorySelect" @restored="onHistoryRestored" />
   </div>
   <div v-else-if="view.page !== 'permissions'" class="content" id="appContent" v-html="view.content"></div>
   <div v-show="view.page === 'permissions'" class="content" :id="view.page === 'permissions' ? 'appContent' : undefined">
