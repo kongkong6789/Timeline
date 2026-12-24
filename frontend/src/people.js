@@ -1,3 +1,4 @@
+import { uid } from './uid.js'
 import { issueReset, createAccount, deleteAccount, listAccounts, updateAccount } from './auth.js'
 
 const iconPaths = {
@@ -310,7 +311,7 @@ export function usePeople({ $, esc, render, renderOverlay, refresh, saveState, f
     if (event.target.id !== 'peopleForm' || !editor) return
     event.preventDefault()
     const person = {
-      id: editor.id || crypto.randomUUID(),
+      id: editor.id || uid(),
       name: $('#peopleName').value.trim(),
       title: $('#peopleTitle').value.trim(),
       titleEnglish: $('#peopleEnglish').value.trim(),

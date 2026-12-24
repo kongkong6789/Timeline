@@ -11,7 +11,7 @@ from io import BytesIO
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
 
-from .auth import require_account
+from .auth import current_account, require_account
 from .models import DeliveryAttachment, Workspace
 
 SEED = json.loads(Path(__file__).with_name("seed.json").read_text(encoding="utf-8"))
@@ -256,14 +256,34 @@ def workspace(request):
             return JsonResponse({"error": "附件已更新或不存在，请重新选择文件。"}, status=400)
         for key, file in files.items():
             DeliveryAttachment.objects.create(id=key, name=references[key], content=file.read())
+        before = {"projects": record.projects, "total_timeline": record.total_timeline}
         record.projects = data["projects"]
         record.permissions = data["permissions"]
         for field, value in extra.items():
             setattr(record, field, value)
         record.revision += 1
         record.save()
+        record_history(request, before, data)
         DeliveryAttachment.objects.filter(versions__isnull=True).exclude(pk__in=references).delete()
     return JsonResponse({"revision": revision + 1})
+
+
+def record_history(request, before, data):
+    """把本次保存涉及的项目/总TIMELINE 各记一条历史（同一事务内，失败不影响保存）。"""
+    try:
+        from .history import record_changes
+        account = current_account(request)
+        actor = (account.display_name or account.username or "") if account else ""
+        record_changes(
+            actor,
+            before_projects=before.get("projects") or [],
+            after_projects=data.get("projects") or [],
+            before_totals=before.get("total_timeline") or [],
+            after_totals=data.get("totalTimeline", before.get("total_timeline") or []),
+            action="编辑", source="web",
+        )
+    except Exception:  # noqa: BLE001 —— 历史记录失败不能影响正常保存
+        pass
 
 
 @require_http_methods(["GET"])

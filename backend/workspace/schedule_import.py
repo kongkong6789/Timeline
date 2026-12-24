@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from .deliverables import suggested_deliverables
 from .models import Workspace
+from .owners import find_owner_ids
 from .views import SEED, valid_date
 
 Key = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")]
@@ -40,6 +41,7 @@ class TaskInput(BaseModel):
     deliverables: list[Title] = Field(default_factory=list, max_length=30)
     note: str = Field("", max_length=2000, description="原文约束、待确认项及排期假设。")
     source: str = Field("", max_length=300, description="依据，例如文件名和页码、工作表或章节。")
+    owner: str = Field("", max_length=200, description="负责人姓名（可多人，顿号/逗号分隔）；会按工作区人员名单匹配成 ownerIds，匹配不到保留空")
 
 
 class ScheduleInput(BaseModel):
@@ -128,7 +130,12 @@ def add_workdays(start, count, holidays):
     return day
 
 
-def build_project(schedule):
+def _workspace_people() -> list[dict]:
+    record = Workspace.objects.filter(pk=1).first()
+    return [person for person in ((record.people if record else None) or []) if isinstance(person, dict)]
+
+
+def build_project(schedule, people: list[dict] | None = None):
     by_key = {task.key: task for task in schedule.tasks}
     if len(by_key) != len(schedule.tasks):
         raise ValueError("任务 key 重复。请为每项任务使用唯一 key。")
@@ -143,6 +150,7 @@ def build_project(schedule):
         raise ValueError("检测到循环依赖：" + " → ".join(error.args[1])) from error
 
     holidays = set(schedule.holidays)
+    people = people if people is not None else _workspace_people()
     results = {}
     for key in order:
         task = by_key[key]
@@ -156,6 +164,7 @@ def build_project(schedule):
             raise ValueError(f"任务 {task.key} 超出了支持的排期日期范围。")
         days = Decimal(task.duration * task.headcount) * Decimal(str(task.intensity))
         note = "\n".join(part for part in (task.note, f"来源：{task.source}" if task.source else "") if part)
+        owner_ids = find_owner_ids(task.owner, people) if task.owner else []
         results[key] = {
             "id": key, "name": task.name, "phase": task.phase, "role": task.role,
             "manualStart": task.earliest_start.isoformat() if task.earliest_start else None,
@@ -163,6 +172,8 @@ def build_project(schedule):
             "deps": task.depends_on, "deliverables": task.deliverables or suggested_deliverables(task.name), "note": note,
             "start": start.isoformat(), "end": end.isoformat(),
             **({"milestone": task.milestone} if task.milestone is not None else {}),
+            **({"ownerIds": owner_ids} if owner_ids else {}),
+            **({"owner": task.owner.strip()} if task.owner.strip() else {}),
             "personDays": 0 if task.role == "client" else float(days.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)),
         }
     return {
@@ -206,6 +217,7 @@ def import_schedule(payload, *, preview=False, replace_existing=False):
                     project[key] = existing[key]
         if existing and existing != project and not replace_existing:
             raise ValueError(f"项目 {project['id']} 已存在。更新时使用 replace_existing=true，或提供新 project_key。")
+        before_projects = list(record.projects or [])
         if existing != project:
             if existing is None:
                 record.projects.append(project)
@@ -213,4 +225,10 @@ def import_schedule(payload, *, preview=False, replace_existing=False):
                 record.projects[record.projects.index(existing)] = project
             record.revision += 1
             record.save(update_fields=["projects", "revision"])
+            try:
+                from .history import record_changes
+                record_changes("导入", before_projects=before_projects, after_projects=record.projects,
+                               action="编辑", source="cli")
+            except Exception:  # noqa: BLE001
+                pass
     return {**result, "revision": record.revision, "changed": existing != project}
