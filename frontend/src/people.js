@@ -120,7 +120,7 @@ export function usePeople({ $, esc, render, renderOverlay, refresh, saveState, f
     const columns = managesAccounts() ? 7 : 4
     return `<section class="people-page${managesAccounts() ? ' people-page-accounts' : ''}">
       <header class="people-header">
-        <div><div class="people-eyebrow">PEOPLE &amp; ORGANIZATION</div><h1>人员管理</h1><p>${managesAccounts() ? '统一维护团队成员、职位、部门和登录账号。' : '统一维护团队成员、职位和部门信息。'}</p></div>
+        <div><div class="people-eyebrow">PEOPLE &amp; ORGANIZATION</div><h1>人员管理</h1></div>
         <button type="button" class="people-primary" data-action="people-open">${icon('plus')}新增人员</button>
       </header>
       <div class="people-stats">${stats.map(([symbol, label, count, detail]) => `

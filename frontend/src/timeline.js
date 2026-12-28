@@ -306,8 +306,8 @@ function render(){
  view.content=["tasks","permissions"].includes(state.page)?"":clean((pages[state.page]||pageCalendar)());
  renderOverlay();
 }
-function pageTitle(title,sub,actions=""){
- return `<div class="page-head"><div><div class="eyebrow">MULTI-PROJECT TIMELINE</div><h1>${title}</h1><p class="lede">${sub}</p></div><div class="toolbar no-print">${actions}</div></div>`;
+function pageTitle(title,actions=""){
+ return `<div class="page-head"><div><div class="eyebrow">MULTI-PROJECT TIMELINE</div><h1>${title}</h1></div><div class="toolbar no-print">${actions}</div></div>`;
 }
 function pageCalendar(selectedProject=null){
  const projects=selectedProject?[selectedProject]:visibleProjects(),tasks=visibleTasks(projects);
@@ -964,9 +964,9 @@ function pageProjects(){
  const allTasks=state.projects.reduce((n,p)=>n+p.tasks.length,0);
  const allDays=state.projects.reduce((n,p)=>n+projectMetrics(p).personDays,0);
  const totals=[{name:"项目总数",value:state.projects.length,desc:"当前系统中的项目",icon:"folder",color:"#0f766e"},{name:"任务总数",value:allTasks,desc:"所有项目合计",icon:"tasks",color:"#2563eb"},{name:"预估总人天",value:allDays.toFixed(1),desc:"所有项目合计",icon:"clock",color:"#7c3aed"},{name:"进行中项目",value:state.projects.filter(p=>p.status==="进行中").length,desc:"项目状态统计",icon:"flag",color:"#b45309"}];
- return `<div class="portfolio-page">`+pageTitle("项目列表","集中管理所有项目，快速查看项目进度、交付日期与 TIMELINE排期。",`<button class="btn" data-action="new-project">＋ 新建项目</button>`)+
+ return `<div class="portfolio-page">`+pageTitle("项目列表",`<button class="btn" data-action="new-project">＋ 新建项目</button>`)+
  `<div class="stats portfolio-stats">${totals.map(x=>`<div class="stat portfolio-stat" style="--accent:${x.color}"><div><span>${x.name}</span><strong>${x.value}</strong><small>${x.desc}</small></div><i class="portfolio-stat-icon">${projectCardIcon(x.icon)}</i></div>`).join("")}</div>
- <section class="panel portfolio-panel"><div class="portfolio-header"><div><div class="portfolio-title"><h2>全部项目</h2><span class="portfolio-count">${list.length} / ${state.projects.length}</span></div><p>选择项目进入单项目 TIMELINE，查看和维护具体排期。</p></div><div class="portfolio-filters"><label class="portfolio-search">${projectCardIcon('search')}<input id="projectSearch" type="text" aria-label="搜索项目" placeholder="搜索项目 / 品牌 / 类型" value="${esc(state.projectSearch)}"></label><select id="projectStatusFilter" aria-label="按项目状态筛选">${[["all","全部状态"],["进行中","进行中"],["待启动","待启动"],["已完成","已完成"]].map(([v,n])=>`<option value="${v}" ${v===status?"selected":""}>${n}</option>`).join("")}</select></div></div>
+ <section class="panel portfolio-panel"><div class="portfolio-header"><div><div class="portfolio-title"><h2>全部项目</h2><span class="portfolio-count">${list.length} / ${state.projects.length}</span></div></div><div class="portfolio-filters"><label class="portfolio-search">${projectCardIcon('search')}<input id="projectSearch" type="text" aria-label="搜索项目" placeholder="搜索项目 / 品牌 / 类型" value="${esc(state.projectSearch)}"></label><select id="projectStatusFilter" aria-label="按项目状态筛选">${[["all","全部状态"],["进行中","进行中"],["待启动","待启动"],["已完成","已完成"]].map(([v,n])=>`<option value="${v}" ${v===status?"selected":""}>${n}</option>`).join("")}</select></div></div>
  <div class="project-grid portfolio-grid">${list.map(p=>{const m=projectMetrics(p),done=p.tasks.filter(t=>projectTaskStatus(t)==="已完成").length,pct=Math.min(100,Math.round(done/Math.max(1,p.tasks.length)*100));const color=/^#[0-9a-fA-F]{6}$/.test(p.color||"")?p.color:"#0f766e";const icon=/平面|拍摄|摄影/.test(p.type)?"camera":/设计|电商/.test(p.type)?"design":/视频|影视/.test(p.type)?"video":"folder";return `<article class="project-card portfolio-card" style="--accent:${color}">
   <div class="portfolio-card-top"><span class="portfolio-project-icon">${projectCardIcon(icon)}</span>${projectStatuses(p)}</div>
   <div class="portfolio-identity"><h3 title="${esc(p.name)}">${esc(p.name)}</h3><p title="${esc(p.client)} · ${esc(p.type)}">${esc(p.client)} <span>·</span> ${esc(p.type)}</p>${ownerButton(p)}</div>

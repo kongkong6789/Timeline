@@ -63,7 +63,6 @@ defineExpose({ exportRows: () => filtered.value.flatMap(project => project.tasks
       <div>
         <div class="eyebrow">PROJECT DELIVERY / 项目执行</div>
         <h1>任务与交付物</h1>
-        <p>制作排期与交付节点</p>
       </div>
       <button class="btn delivery-add no-print" type="button" data-action="add-delivery-task" :disabled="!projects.length">＋ 添加任务</button>
     </header>
@@ -74,7 +73,6 @@ defineExpose({ exportRows: () => filtered.value.flatMap(project => project.tasks
         <div>
           <div class="delivery-kicker">{{ project ? '当前项目' : '项目范围' }}</div>
           <h2>{{ scopeName }}</h2>
-          <p>{{ project ? [project.client, project.type, project.id].filter(Boolean).join(' · ') : projects.length + ' 个项目 · 跨项目任务清单' }}</p>
         </div>
       </div>
       <div class="delivery-metrics">
@@ -87,15 +85,12 @@ defineExpose({ exportRows: () => filtered.value.flatMap(project => project.tasks
     <section class="delivery-panel" aria-labelledby="delivery-list-title">
       <header class="delivery-list-head">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>
-        <h2 id="delivery-list-title">任务清单</h2><span>{{ allTasks.length }}</span>
-      </header>
-      <div class="delivery-controls no-print">
-        <label class="delivery-search">
+        <h2 id="delivery-list-title">任务清单</h2><span role="status">{{ count === allTasks.length ? count : count + ' / ' + allTasks.length }}</span>
+        <label class="delivery-search no-print">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
-          <input v-model="query" type="text" role="searchbox" placeholder="搜索任务、交付物、职位或负责人" aria-label="搜索任务、交付物、职位或负责人">
+          <input v-model="query" type="search" role="searchbox" placeholder="搜索任务、交付物、职位或负责人" aria-label="搜索任务、交付物、职位或负责人">
         </label>
-        <span class="delivery-matches" role="status">{{ count }} 项匹配结果</span>
-      </div>
+      </header>
       <nav class="delivery-tabs no-print" aria-label="按制作阶段筛选">
         <button type="button" :aria-pressed="stage === ''" @click="stage = ''">全部任务 <small>{{ allTasks.length }}</small></button>
         <button v-for="phase in phases" :key="phase.key" type="button" :aria-pressed="stage === phase.key" @click="stage = phase.key">

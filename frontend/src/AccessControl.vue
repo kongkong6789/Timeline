@@ -106,7 +106,6 @@ function addMember() {
       <div>
         <div class="eyebrow">ACCESS CONTROL</div>
         <h1>权限管理</h1>
-        <p>集中管理系统角色、功能权限和成员角色分配。</p>
       </div>
       <div class="access-actions">
         <span class="access-save-note" :class="{ dirty }" role="status">{{ saving ? '正在保存…' : dirty ? '有未保存修改' : '已保存' }}</span>
@@ -126,7 +125,7 @@ function addMember() {
       <header class="access-panel-head">
         <div class="access-section-title">
           <span class="access-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6zM9 12l2 2 4-4"/></svg></span>
-          <div><h2 id="access-roles-title">角色权限配置</h2><p>选择角色，配置模块和操作权限。</p></div>
+          <div><h2 id="access-roles-title">角色权限配置</h2></div>
         </div>
         <button v-if="active" class="btn-line" type="button" :disabled="saving" @click="toggleRole">{{ enabled === total ? '取消全选' : '全选当前角色' }}</button>
       </header>
@@ -181,7 +180,7 @@ function addMember() {
       <header class="access-panel-head">
         <div class="access-section-title">
           <span class="access-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5"/></svg></span>
-          <div><h2 id="access-members-title">成员与角色分配</h2><p>查看成员、所属部门和当前分配的角色。</p></div>
+          <div><h2 id="access-members-title">成员与角色分配</h2></div>
         </div>
         <div class="access-tools">
           <label class="access-search">
@@ -218,12 +217,11 @@ function addMember() {
       <footer class="access-foot"><span>显示 {{ filtered.length }} 位成员，共 {{ users.length }} 位</span><span>成员与角色调整一同保存</span></footer>
     </section>
 
-    <p class="access-note">配置保存在工作区数据库。当前工作区使用共享访问。</p>
 
     <dialog ref="dialog" class="access-dialog" aria-labelledby="access-dialog-title" @click.self="dialog.close()">
       <form ref="memberForm" @submit.prevent="addMember">
         <header class="access-panel-head">
-          <div><div class="eyebrow">MEMBER ACCESS</div><h2 id="access-dialog-title">添加成员</h2><p>录入成员信息并分配系统角色。</p></div>
+          <div><div class="eyebrow">MEMBER ACCESS</div><h2 id="access-dialog-title">添加成员</h2></div>
           <button class="btn-line" type="button" aria-label="关闭" @click="dialog.close()">×</button>
         </header>
         <div class="access-form">

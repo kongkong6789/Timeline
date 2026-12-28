@@ -137,7 +137,6 @@ function taskPreview(snapshot) {
       <div>
         <div class="eyebrow">HISTORY</div>
         <h1>历史版本</h1>
-        <p class="lede">每一次保存都会留下一条记录，可查看当时的项目快照，也可以还原到任意版本。</p>
       </div>
     </div>
 

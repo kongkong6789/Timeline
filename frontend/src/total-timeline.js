@@ -342,9 +342,9 @@ function pageProduction(){
  const categoryNames=ttBusinessCategories(project);
  const controls=`
   <div class="production-tools tt-task-tools">
-   <div class="production-search-wrap">${ttIcon("search")}<input aria-label="搜索任务排期" id="totalTimelineSearch" type="search" placeholder="搜索类别、内容、负责人或时间" value="${esc(productionUI.search)}"></div>
+   <div class="tt-sheet-title"><span>${ttIcon("list")}</span>任务排期<small aria-live="polite">${filtered.length===tasks.length?tasks.length:filtered.length+" / "+tasks.length}</small></div>
+   <div class="production-search-wrap">${ttIcon("search")}<input aria-label="搜索任务排期" id="totalTimelineSearch" type="search" placeholder="搜索任务、负责人或时间" value="${esc(productionUI.search)}"></div>
    <div class="tt-filter-wrap"><select id="totalTimelineCategoryFilter" aria-label="类别筛选"><option value="all">全部类别</option>${categoryNames.map(c=>`<option value="${esc(c)}" ${productionUI.category===c?"selected":""}>${esc(categoryLabelOf(c))}</option>`).join("")}</select>${ttIcon("down")}</div>
-   <span class="production-result-count" aria-live="polite">${filtered.length===tasks.length?"共 "+tasks.length+" 项":"匹配 "+filtered.length+" / "+tasks.length+" 项"}</span>
    <div class="tt-task-actions">
     <button class="btn-line" data-action="tt-categories">${ttIcon("layers")}管理类别</button>
     <button class="btn tt-add-btn" data-action="tt-add-task">${ttIcon("plus")}新增事项</button>
@@ -359,7 +359,7 @@ function pageProduction(){
  const taskContent=renderTotalTimelineTaskTable(project,filtered);
  return `<div class="production-page total-timeline-page">
   <div class="production-page-head">
-   <div><div class="eyebrow">TOTAL TIMELINE WORKSPACE</div><h1>总TIMELINE</h1><p>独立项目库 · 业务分类排期 · ${byWeek(project)?"By Week 每周计划":"By Day 每日计划"}</p></div>
+   <div><div class="eyebrow">TOTAL TIMELINE WORKSPACE</div><h1>总TIMELINE</h1></div>
    <div class="tt-project-tools">
     <button class="btn tt-project-new" data-action="tt-new-project">＋ 新建项目</button>
    </div>
@@ -367,11 +367,9 @@ function pageProduction(){
   ${stats}
   <section class="panel production-panel">
    <div class="production-panel-top">
-    <div class="production-tabs"><strong class="production-tab active" style="cursor:default">${ttIcon("list")}任务排期 <span class="tab-count">${tasks.length}</span></strong></div>
     ${controls}
    </div>
    <div class="production-sheet-wrap timeline-sheet-wrap">${taskContent}</div>
-   <div class="production-footnote"><span>Excel 式表格视图</span><span>总TIMELINE项目与项目日历项目库独立</span></div>
   </section>
  </div>`;
 }

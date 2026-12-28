@@ -81,7 +81,6 @@ defineExpose({ hasChanges: () => dirty.value })
       <div>
         <div class="eyebrow">PROJECT SETTINGS</div>
         <h1>项目设置</h1>
-        <p>管理项目基本资料、交付周期与排期规则。</p>
       </div>
       <button v-if="project" type="button" class="settings-button" @click="emit('preview', project.id)">查看该项目 TIMELINE <span aria-hidden="true">↗</span></button>
       <button v-else type="button" class="settings-button primary" @click="emit('create')">新建项目</button>

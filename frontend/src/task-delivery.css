@@ -29,15 +29,13 @@
 .delivery-metric:nth-child(2) strong{color:var(--delivery-teal)}
 .delivery-metric small{margin-left:4px;color:var(--delivery-muted);font-size:11px}
 .delivery-panel{overflow:hidden;border:1px solid var(--delivery-line);border-radius:13px;background:white}
-.delivery-list-head{display:flex;align-items:center;gap:9px;padding:16px 19px 13px;border-bottom:1px solid var(--delivery-line)}
-.delivery-list-head svg{color:var(--delivery-teal)}
-.delivery-list-head h2{font-size:15px}
-.delivery-list-head span{background:#edf4f1;color:#3e665f;border-radius:5px;min-width:22px;text-align:center;padding:2px 6px;font-size:11px;font-weight:650}
-.delivery-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 19px 9px}
-.delivery-search{display:flex;align-items:center;gap:8px;width:min(290px,100%);padding:0 10px;border:1px solid #d9e2e5;border-radius:8px;color:#6a8188}
-.delivery-search:focus-within{border-color:var(--delivery-teal);box-shadow:0 0 0 2px #087e771a}
-.delivery-search input[type="text"]{padding:0;border:0;box-shadow:none;min-height:37px;background:transparent}
-.delivery-matches{margin-left:auto;font-size:11px;color:var(--delivery-muted)}
+.delivery-list-head{display:flex;align-items:center;gap:10px;padding:18px 20px 12px;flex-wrap:wrap}
+.delivery-list-head>svg{color:var(--delivery-teal);width:36px;height:36px;padding:8px;background:#e5f5f1;border-radius:11px}
+.delivery-list-head h2{font-size:17px;color:#192f40}
+.delivery-list-head span{background:#eff5f4;color:#53706f;border-radius:12px;min-width:24px;text-align:center;padding:3px 8px;font:600 12px/16px system-ui}
+.delivery-search{display:flex;align-items:center;gap:9px;width:min(345px,100%);height:38px;margin-left:auto;padding:0 12px;border:1px solid #dee6ea;border-radius:10px;color:#768999;background:#f7f9fb}
+.delivery-search:focus-within{background:white;border-color:#73bcb3;box-shadow:0 0 0 3px #07867c12;color:var(--delivery-teal)}
+.delivery-search input[type="search"]{width:100%;min-width:0;padding:0;height:100%;min-height:0;border:0;outline:none;box-shadow:none;background:transparent;font:inherit;font-size:13px}
 .delivery-tabs{display:flex;align-items:stretch;gap:13px;max-width:100%;padding:0 19px;overflow:auto;scrollbar-width:thin;border-bottom:1px solid var(--delivery-line)}
 .delivery-tabs button{display:flex;align-items:center;gap:5px;flex:none;padding:9px 3px 11px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--delivery-muted);font-size:13px;white-space:nowrap}
 .delivery-tabs button:hover{background:#f4f8f7}
@@ -88,7 +86,7 @@
   .delivery-metric{min-width:0;flex:1;padding:0 10px}
   .delivery-metric:first-child{padding-left:0;border-left:0}
   .delivery-metric strong{font-size:22px}
-  .delivery-controls,.delivery-tabs,.delivery-list-head,.delivery-foot{padding-inline:12px}
+  .delivery-tabs,.delivery-list-head,.delivery-foot{padding-inline:12px}
 }
 @media(max-width:480px){
   .delivery-heading{align-items:flex-start;margin-bottom:16px}
