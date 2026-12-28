@@ -1172,7 +1172,7 @@ function renderDeliverableAttachments(){
    <span class="task-attachment-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H6V4a1 1 0 0 1 1-1zM14 3v5h4M9 12h6m-6 4h6"/></svg></span>
    <div class="task-attachment-info">
     <div class="task-attachment-heading"><button type="button" class="delivery-rename" data-action="rename-delivery" data-item="${esc(item)}" title="编辑交付物名称"><strong>${esc(item)}</strong> <span aria-hidden="true">✎</span></button><span class="task-attachment-status ${picked?"is-pending":saved?"is-ready":""}">${picked?"待保存":saved?"已上传":"未上传"}</span></div>
-    ${name?`<div class="task-attachment-file">${extension?`<span class="task-attachment-format">${esc(extension)}</span>`:""}${picked?`<small>${esc(name)}</small>`:`<a href="/api/workspace/attachments/${esc(saved.id)}/" download>${esc(name)}</a>`}</div>`:""}
+    ${name?`<div class="task-attachment-file">${extension?`<span class="task-attachment-format">${esc(extension)}</span>`:""}<button type="button" class="attachment-filename" data-action="preview-file" data-item="${esc(item)}">${esc(name)}</button><button type="button" data-action="preview-file" data-item="${esc(item)}">预览</button>${picked?"":`<a href="/api/workspace/attachments/${esc(saved.id)}/" download>下载</a>`}</div>`:""}
    </div>
    <div class="task-attachment-actions">
     <label class="task-upload-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M5 15v5h14v-5"/></svg>${name?"更换附件":"上传附件"}<input type="file" data-delivery-file="${esc(item)}" aria-label="上传附件 · ${esc(item)}"></label>
@@ -1626,6 +1626,11 @@ function onAction(e){
   deliveryFiles.delete(item);
   removedDeliveries.add(item);
   updateDeliveryAttachments();
+  return;
+ }
+ if(a==="preview-file"){
+  const item=el.dataset.item;
+  view.previewFile=deliveryFiles.get(item)||deliveryDraft.get(item);
   return;
  }
  if(a==="remove-delivery-file"){

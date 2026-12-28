@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue"
 import ProjectOwners from "./ProjectOwners.vue"
+import AttachmentPreview from "./AttachmentPreview.vue"
 import TimelineHistory from "./TimelineHistory.vue"
 import ProjectEditor from "./ProjectEditor.vue"
 import TaskDelivery from "./TaskDelivery.vue"
@@ -37,7 +38,6 @@ const navigation = [
     { id: "production", title: "总TIMELINE", icon: "▤" },
     { id: "projects", title: "项目列表", icon: "▣" },
     { id: "tasks", title: "任务与交付物", icon: "☷" },
-    { id: "history", title: "修改记录", icon: "◷" },
   ] },
   { title: "配置", items: [
 
@@ -172,6 +172,7 @@ onMounted(async () => {
  </main>
 </div>
 <p v-else class="content" role="status">{{ view.sync }}</p>
+<AttachmentPreview v-if="view.previewFile" :file="view.previewFile" @close="view.previewFile=null" />
 <TimelineHistory :calendar="historyCalendar" v-if="historyOpen" :total="view.page==='production'"
  :projects="view.page==='production' ? view.productionProjects : view.projects"
  :selected="view.page==='production' ? view.productionProjectId : view.scope" @close="historyOpen=false" />

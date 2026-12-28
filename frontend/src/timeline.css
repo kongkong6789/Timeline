@@ -955,3 +955,7 @@ th{font-size:11px}
 .card-statuses option{background:white;color:#243449}
 .card-statuses select:hover{box-shadow:inset 0 0 0 1px currentColor}
 .portfolio-card-top .portfolio-project-icon{flex-shrink:0}
+.task-attachment-file{align-items:center;flex-wrap:wrap;margin-top:5px}
+.task-attachment-file button,.task-attachment-file a{border:0;background:none;margin:0;padding:2px;color:#087e77;font-size:12px;cursor:pointer;text-decoration:none}
+.task-attachment-file .attachment-filename{min-width:0;overflow-wrap:anywhere;text-align:left;color:#495e6a}
+.task-attachment-file :is(button,a):hover{text-decoration:underline}

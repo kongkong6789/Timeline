@@ -2,17 +2,17 @@ import { taskStatuses } from './task-status.js'
 export function useTotalTimeline({ people, $, esc, iso, addDays, diff, toast, render, renderOverlay, saveState, refresh, nextTick, state }) {
 let totalTimelineProjects=[];
 const inlineContents=new WeakMap();
-const propagationRanges=new Map();
+const showFullPlan=new Set();
 const propagationHeadings={
  kicker:"CAMPAIGN PLAN",title:"传播策略",subtitle:"阶段规划与关键节点",
  category:"传播类别",channel:"渠道 / 触点",
 };
-const maxPropagationDays=120;
+const maxPropagationDays=366;
 const earliestPropagationDate="1900-01-01";
 const latestPropagationDate="2200-12-31";
 const productionUI={tab:"tasks",projectId:"",search:"",category:"all",modal:null};
 const channels=[["MKT Owned", "微信"], ["MKT Owned", "集团抖音\n集团视频号\n集团微博"], ["MKT Owned", "集团小红书"], ["MKT Owned", "UGC官方互动"], ["MKT Owned", "IHG/GM/酒店员工"], ["MKT Owned", "Mini Program"], ["MKT Owned", "APP"], ["合作方", "线上渠道"], ["合作方", "星河旅馆上海站"], ["Offline Activation", "EVEN酒店"], ["PR Amplification", "新闻稿"], ["PR Amplification", "Owned Channel"], ["PR Amplification", "PR朋友圈"], ["PR Amplification", "媒体合作"], ["Development MKT Amplification", "微信"], ["Development MKT Amplification", "媒体合作"], ["Social Amplification", "娱乐营销号"], ["Social Amplification", "文化发声、\n生活方式种草、\n圈层共鸣"]];
-const totalTimelineCategories = {"商务部分":["报价","合同"],"视频":["TVC","纪录片","Social video","MR延展"],"设计":["KV","海报","微信公众号长图文","MR延展"],"策划文案":["方案","文案"],"周边物料":["实体周边","包材"],"线下物料":["大展板","展台","Popup"],"传播":["小红书","抖音","视频号"]};
+const totalTimelineCategories = {"商务部分":["报价","合同"],"视频":["TVC","Social video"],"设计":["KV","海报","微信公众号长图文"],"策划文案":["方案","文案"],"周边物料":["实体周边","包材"],"线下物料":["大展板","Popup"],"传播":["小红书","抖音","视频号"]};
 const taskStatusStyle={"待确认":"review","进行中":"active","已完成":"done"};
 function ttCurrentProject(){return totalTimelineProjects.find(p=>p.id===productionUI.projectId)||totalTimelineProjects[0]||null;}
 function saveSelection(){
@@ -66,34 +66,234 @@ function ttNewProjectObject(name,brand,startDate,endDate){
  };
 }
 function ttCategoryClass(name){
- const map={"商务部分":"cat-business","视频":"cat-video","设计":"cat-design","策划文案":"cat-copy","周边物料":"cat-merch","线下物料":"cat-offline","传播":"cat-social"};
- return map[name]||"cat-default";
+ const map={"商务部分":"cat-business","视频":"cat-video","设计":"cat-design","策划方案":"cat-copy","策划文案":"cat-copy","周边物料":"cat-merch","线下物料":"cat-offline","传播部分":"cat-social","传播":"cat-social"};
+ return Object.hasOwn(map,name)?map[name]:"cat-default";
 }
 function ttBusinessCategories(project=ttCurrentProject()){
  const tasks=project?.tasks||[];
  const renamed=new Set(tasks.filter(task=>task.categoryTemplate&&task.categoryTemplate!==task.category).map(task=>task.categoryTemplate));
  return [...new Set([
-  ...Object.keys(totalTimelineCategories).filter(category=>!renamed.has(category)),
+  ...(project?.businessCategories??Object.keys(totalTimelineCategories).filter(category=>!renamed.has(category))),
   ...tasks.map(task=>task.category),
  ])];
 }
 function ttBusinessContents(category){
  const tasks=(ttCurrentProject()?.tasks||[]).filter(task=>task.category===category);
- const keys=[category,...tasks.map(task=>task.categoryTemplate).filter(Boolean)];
- const defaults=keys.flatMap(key=>Object.hasOwn(totalTimelineCategories,key)?totalTimelineCategories[key]:[]);
- return [...new Set([...defaults,...tasks.map(task=>task.subcategory)])].filter(Boolean);
+ return [...new Set(tasks.map(task=>task.subcategory))].filter(Boolean);
 }
-function ttSubcategoryOptions(category,selected){
- const values=ttBusinessContents(category);
- return `<option value="">待选择</option>`+values.map(v=>`<option value="${esc(v)}" ${v===selected?"selected":""}>${esc(v)}</option>`).join("");
+function ttSaveLabel(category){
+ const count=ttBusinessContents(category).length;
+ return count>1?`保存全部 ${count} 项`:"保存事项";
+}
+function ttContentSuggestions(category){
+ return ttBusinessContents(category).map(v=>`<option value="${esc(v)}"></option>`).join("");
+}
+function ttIcon(key){
+ const paths={
+  list:"M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1",
+  calendar:"M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 3v4m10-4v4M3 10h18M8 15h2m4 0h2",
+  search:"M17 17l4 4M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0",
+  down:"M6 9l6 6 6-6",
+  plus:"M12 5v14M5 12h14", close:"M6 6l12 12M6 18L18 6",
+  edit:"M14 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M17 3l4 4-10 10-5 1 1-5Z",
+  trash:"M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
+  folder:"M2 7V5a1 1 0 0 1 1-1h6l3 3h9a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM2 10h20",
+  layers:"M12 3 2 8l10 5 10-5ZM2 12l10 5 10-5M2 16l10 5 10-5"
+ };
+ return `<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key]}"/></svg>`;
+}
+function ttCategoryDialog(modal){
+ const project=ttCurrentProject(),campaign=productionUI.tab==="propagation";
+ const names=campaign?[...new Set(project.propagation.rows.map(r=>r.category))]:ttBusinessCategories(project);
+ const categoryLabel=campaign?"传播类别":"业务类别";
+ const itemLabel=campaign?"渠道 / 触点":"交付内容";
+ const {name:current,draft}=modal;
+ const editing=current!==undefined;
+ const title=(draft?(editing?"编辑":"新增"):"管理")+categoryLabel;
+ const icon=ttIcon;
+ let body;
+ if(draft){
+  body=`<div class="tt-category-fields">
+   <label class="field">类别名称<input type="text" id="ttCategoryName" ${editing?'placeholder="输入类别名称"':'list="ttCategoryOptions" placeholder="输入新类别或选择已有类别"'} value="${esc(draft.name)}"></label>
+   ${editing?"":`<datalist id="ttCategoryOptions">${names.map(n=>`<option value="${esc(n)}"></option>`).join("")}</datalist>`}
+   <div class="tt-content-head"><strong>${itemLabel}</strong><span class="tt-category-count">${draft.rows.length}</span>
+    <button data-action="tt-add-content">${icon("plus")}新增${campaign?"渠道":"内容"}</button></div>
+   <div class="tt-content-list">${draft.rows.map((row,i)=>`
+    <div class="tt-content-row">
+     <small>${String(i+1).padStart(2,"0")}</small>
+     ${campaign?`<textarea class="tt-channel-input" rows="1" data-content-index="${i}" aria-label="渠道或触点 ${i+1}" placeholder="输入渠道或触点">${esc(row.value)}</textarea>`:`
+     <div class="tt-content-inputs"><input type="text" data-content-index="${i}" aria-label="交付内容 ${i+1}" value="${esc(row.value)}" placeholder="交付类型">
+     <input type="text" data-batch-index="${i}" aria-label="具体名称 ${i+1}" value="${esc(row.batch)}" placeholder="具体名称及规格（选填）"></div>`}
+     <button class="tt-icon-btn tt-remove" data-action="tt-remove-content" data-index="${i}" title="删除${itemLabel}" aria-label="删除${itemLabel} ${i+1}">${icon("trash")}</button>
+    </div>`).join("")||'<div class="tt-category-empty">暂无内容</div>'}</div></div>
+   <div class="tt-category-footer"><button class="btn-line" data-action="tt-categories">取消</button>
+    <button class="btn" data-action="tt-save-category">${editing?"保存修改":ttCategorySaveLabel(draft.name)}</button></div>`;
+ }else{
+  body=`<div class="tt-category-list">${names.map(name=>{
+   const contents=campaign?project.propagation.rows.filter(r=>r.category===name).map(r=>r.channel):ttBusinessContents(name);
+   const template=campaign?name:project.tasks.find(t=>t.category===name)?.categoryTemplate||name;
+   return `<div class="tt-category-row">
+    <span class="tt-folder ${ttCategoryClass(template)}">${icon("folder")}</span>
+    <div class="tt-category-info"><strong>${esc(name)}</strong><span class="tt-category-count">${contents.length}</span>
+     <small>${contents.map(esc).join("  ·  ")||"暂无内容"}</small></div>
+    <button class="tt-icon-btn" data-action="tt-rename-category" data-name="${esc(name)}" aria-label="编辑${esc(name)}" title="编辑类别与${itemLabel}">${icon("edit")}</button>
+    <button class="tt-icon-btn tt-remove" data-action="tt-remove-category" data-name="${esc(name)}" aria-label="删除${esc(name)}" title="删除类别及其全部${itemLabel}和排期">${icon("trash")}</button>
+   </div>`;
+  }).join("")||'<div class="tt-category-empty">暂无类别</div>'}</div>`;
+ }
+ return `<div class="dialog-back tt-dialog-back" data-action="tt-close-modal"><section role="dialog" aria-modal="true" aria-labelledby="ttCategoryTitle" class="dialog tt-dialog tt-category-dialog" data-action="stop">
+  <div class="tt-category-header">
+   <span class="tt-category-symbol">${icon(draft?"edit":"layers")}</span><h2 id="ttCategoryTitle">${title}</h2>
+   ${!draft?`<button class="btn" data-action="tt-new-category">${icon("plus")}新增类别</button>`:""}
+   <button class="tt-icon-btn" data-action="tt-close-modal" aria-label="关闭">${icon("close")}</button>
+  </div>${body}</section></div>`;
+}
+function ttCategorySaveLabel(name){
+ if(productionUI.tab==="propagation")return ttCurrentProject().propagation.rows.some(r=>r.category===name.trim())?"追加渠道":"保存类别";
+ return ttBusinessCategories().includes(name.trim())?"追加交付内容":"保存并新增排期";
+}
+function ttSaveCategory(project,previous,name,rows){
+ const names=ttBusinessCategories(project);
+ if(!name||name==="all"){toast("请输入有效的类别名称");return false;}
+ const creating=previous===undefined;
+ if(!creating&&name!==previous&&names.includes(name)){toast("该业务类别已存在");return false;}
+ if(previous!==undefined&&!names.includes(previous))return false;
+ const existing=creating?[]:project.tasks.filter(task=>task.category===previous);
+ if(rows){
+  if(!rows.length&&previous===undefined){toast("请至少新增一项交付内容");return false;}
+  const blank=rows.findIndex(row=>!row.value.trim());
+  if(blank>=0){
+   toast("请填写交付内容或移除空行");
+   $(`[data-content-index="${blank}"]`)?.focus();
+   return false;
+  }
+  const kept=new Map(rows.filter(row=>row.id).map(row=>[row.id,row]));
+  const removed=existing.filter(task=>!kept.has(task.id));
+  if(removed.length&&!confirm(`确定删除以下 ${removed.length} 项交付内容及对应排期？
+${removed.map(task=>[task.subcategory,task.batch].filter(Boolean).join(" · ")).join("、")}`))return false;
+  const template=project.tasks.find(task=>task.category===(previous??name))?.categoryTemplate||previous||name;
+  const added=rows.filter(row=>!row.id).map((row,i)=>({
+   id:`TT-TASK-${Date.now()}-${i}`,category:name,categoryTemplate:template,subcategory:row.value.trim(),batch:row.batch.trim(),
+   publish:"",deadline:"",owner:"",detail:"",status:taskStatuses[0],sourceItems:[]
+  }));
+  project.tasks=project.tasks.filter(task=>!removed.includes(task));
+  for(const task of existing){
+   const row=kept.get(task.id);
+   if(!row)continue;
+   task.subcategory=row.value.trim();
+   if(row.batch.trim()!==(task.batch||"")){
+    task.detail=ttNodeText(task);
+    task.batch=row.batch.trim();
+   }
+  }
+  project.tasks.push(...added);
+  if(added.length){
+   productionUI.search="";
+   if(productionUI.category!=="all")productionUI.category=name;
+  }
+ }
+ if(creating){
+  if(!names.includes(name))names.push(name);
+ }else if(previous!==name){
+  names[names.indexOf(previous)]=name;
+  for(const task of existing){
+   task.categoryTemplate??=previous;
+   task.category=name;
+  }
+  if(productionUI.category===previous)productionUI.category=name;
+ }
+ project.businessCategories=names;
+ ttSaveProjects();
+ return true;
+}
+function ttSaveChannels(plan,previous,name,draft){
+ if(!name){toast("请输入传播类别名称");return false;}
+ const editing=previous!==undefined;
+ const source=editing?previous:name;
+ const group=plan.rows.filter(row=>row.category===source);
+ if(editing&&source!==name&&plan.rows.some(row=>row.category===name)){
+  toast("该传播类别已存在");return false;
+ }
+ if(!draft.length&&!editing){toast("请至少添加一个渠道");return false;}
+ const used=new Set(editing?[]:group.map(r=>r.channel.trim()));
+ const next=editing?[]:group.slice();
+ for(const entry of draft){
+  const channel=entry.value.trim();
+  if(!channel||used.has(channel)){toast(channel?"同一类别下渠道名称不能重复":"请填写渠道名称");return false;}
+  used.add(channel);
+  const old=entry.original;
+  next.push({
+   ...(old||{cells:plan.dates.map(()=>({text:"",span:1}))}),
+   category:name,channel,categoryTemplate:old?.categoryTemplate||group[0]?.categoryTemplate||source
+  });
+ }
+ const kept=new Set(draft.map(entry=>entry.original));
+ const populated=editing?group.filter(row=>!kept.has(row)&&row.cells.some(cell=>cell.text.trim())):[];
+ if(populated.length&&!confirm(`以下渠道已有排期，确定一起删除吗？
+${populated.map(row=>row.channel).join("、")}`))return false;
+ const index=plan.rows.indexOf(group[0]);
+ const rest=plan.rows.filter(row=>row.category!==source);
+ rest.splice(index<0?rest.length:index,0,...next);
+ plan.rows=rest;
+ return true;
+}
+function ttCategoryAction(action,el){
+ const project=ttCurrentProject(),modal=productionUI.modal;
+ if(!project)return;
+ const name=el.dataset.name;
+ const campaign=productionUI.tab==="propagation";
+ if(action==="tt-categories"){ttOpenModal({type:"categories"});return;}
+ if(action==="tt-new-category"||action==="tt-rename-category"){
+  const rows=campaign?project.propagation.rows.filter(row=>row.category===name).map(row=>({original:row,value:row.channel})):
+   project.tasks.filter(task=>task.category===name).map(task=>({id:task.id,value:task.subcategory,batch:task.batch||""}));
+  if(!rows.length)rows.push({value:"",batch:""});
+  ttOpenModal({type:"categories",name,draft:{name:name||"",rows}});
+  nextTick(()=>$("#ttCategoryName")?.select());
+  return;
+ }
+ if(modal?.type!=="categories")return;
+ if(action==="tt-add-content"||action==="tt-remove-content"){
+  const rows=modal.draft.rows;
+  if(action==="tt-add-content")rows.push({value:"",batch:""});
+  else rows.splice(Number(el.dataset.index),1);
+  renderOverlay();
+  if(action==="tt-add-content")nextTick(()=>$(`[data-content-index="${rows.length-1}"]`)?.focus());
+  return;
+ }
+ if(campaign){
+  const deleting=action==="tt-remove-category";
+  if(!ttSaveChannels(project.propagation,deleting?name:modal.name,deleting?name:modal.draft.name.trim(),deleting?[]:modal.draft.rows))return;
+  ttSaveProjects();
+  render();
+  ttOpenModal({type:"categories"});
+  return;
+ }
+ if(action==="tt-save-category"){
+  if(!ttSaveCategory(project,modal.name,modal.draft.name.trim(),modal.draft.rows))return;
+ }else if(action==="tt-remove-category"){
+  const names=ttBusinessCategories(project);
+  if(!names.includes(name))return;
+  project.businessCategories=names.filter(n=>n!==name);
+  project.tasks=project.tasks.filter(task=>task.category!==name);
+  if(productionUI.category===name)productionUI.category="all";
+  ttSaveProjects();
+ }
+ ttRefreshTaskTable();
+ ttOpenModal({type:"categories"});
 }
 
+function ttNodeText(task){
+ const detail=task?.detail||"";
+ // Older imports also stored the batch title on the first line.
+ if(!task?.batch||detail.split(/\r?\n/,1)[0]!==task.batch)return detail;
+ return detail.slice(task.batch.length).replace(/^\r?\n/,"");
+}
 function ttTaskMatches(task){
  const q=(productionUI.search||"").trim().toLowerCase();
  if(state.mineOnly&&(!state.personId||task.ownerId!==state.personId))return false;
  if(productionUI.category!=="all"&&task.category!==productionUI.category)return false;
  if(!q)return true;
- return [task.category,task.subcategory,task.publish,task.deadline,people.get(task.ownerId)?.name||task.owner,task.detail,task.status].join(" ").toLowerCase().includes(q);
+ return [task.category,task.subcategory,task.batch||"",task.publish,task.deadline,people.get(task.ownerId)?.name||task.owner,task.detail,task.status].join(" ").toLowerCase().includes(q);
 }
 
 
@@ -102,7 +302,9 @@ function propagationStart(project){
 }
 function propagationRange(project){
  const start=propagationStart(project);
- return propagationRanges.get(project.id)||{start,end:addDays(start,project.propagation.dates.length-1)};
+ const saved=project.propagation.displayRange;
+ if(saved&&!showFullPlan.has(project.id))return saved;
+ return {start,end:addDays(start,project.propagation.dates.length-1)};
 }
 function propagationDateLabel(start,offset){
  const [,month,day]=addDays(start,offset).split("-");
@@ -135,15 +337,18 @@ function pageProduction(){
  const propagationRows=project.propagation?.rows||[];
  const tabTasks=productionUI.tab==="tasks";
  const categoryNames=ttBusinessCategories(project);
- const taskTab=`<button class="production-tab ${tabTasks?"active":""}" data-action="tt-tab" data-tab="tasks"><span class="tab-icon">▤</span>任务排期 <span class="tab-count">${tasks.length}</span></button>`;
- const propTab=`<button class="production-tab ${!tabTasks?"active":""}" data-action="tt-tab" data-tab="propagation"><span class="tab-icon">▦</span>传播规划 <span class="tab-count">${propagationRows.length}</span></button>`;
+ const taskTab=`<button class="production-tab ${tabTasks?"active":""}" data-action="tt-tab" data-tab="tasks">${ttIcon("list")}任务排期 <span class="tab-count">${tasks.length}</span></button>`;
+ const propTab=`<button class="production-tab ${!tabTasks?"active":""}" data-action="tt-tab" data-tab="propagation">${ttIcon("calendar")}传播规划 <span class="tab-count">${propagationRows.length}</span></button>`;
  const range=propagationRange(project);
  const controls=tabTasks?`
-  <div class="production-tools">
-   <div class="production-search-wrap"><span>⌕</span><input id="totalTimelineSearch" type="search" placeholder="搜索类别、内容、负责人或时间" value="${esc(productionUI.search)}"></div>
-   <select id="totalTimelineCategoryFilter" aria-label="类别筛选"><option value="all">全部类别</option>${categoryNames.map(c=>`<option value="${esc(c)}" ${productionUI.category===c?"selected":""}>${esc(c)}</option>`).join("")}</select>
-   <span class="production-result-count">显示 ${filtered.length} / ${tasks.length} 项</span>
-   <button class="btn tt-add-btn" data-action="tt-add-task">＋ 新增事项</button>
+  <div class="production-tools tt-task-tools">
+   <div class="production-search-wrap">${ttIcon("search")}<input aria-label="搜索任务排期" id="totalTimelineSearch" type="search" placeholder="搜索类别、内容、负责人或时间" value="${esc(productionUI.search)}"></div>
+   <div class="tt-filter-wrap"><select id="totalTimelineCategoryFilter" aria-label="类别筛选"><option value="all">全部类别</option>${categoryNames.map(c=>`<option value="${esc(c)}" ${productionUI.category===c?"selected":""}>${esc(c)}</option>`).join("")}</select>${ttIcon("down")}</div>
+   <span class="production-result-count" aria-live="polite">${filtered.length===tasks.length?"共 "+tasks.length+" 项":"匹配 "+filtered.length+" / "+tasks.length+" 项"}</span>
+   <div class="tt-task-actions">
+    <button class="btn-line" data-action="tt-categories">${ttIcon("layers")}管理类别</button>
+    <button class="btn tt-add-btn" data-action="tt-add-task">${ttIcon("plus")}新增事项</button>
+   </div>
   </div>`:`
   <div class="production-tools tt-propagation-toolbar">
    <div class="tt-propagation-heading">
@@ -153,13 +358,14 @@ function pageProduction(){
    <div class="tt-propagation-range">
     <label>开始日期<input id="ttRangeStart" type="date" min="${earliestPropagationDate}" max="${latestPropagationDate}" value="${esc(range.start)}"></label>
     <label>结束日期<input id="ttRangeEnd" type="date" min="${earliestPropagationDate}" max="${latestPropagationDate}" value="${esc(range.end)}"></label>
-    <button type="button" class="btn tt-range-apply" data-action="tt-apply-range">应用范围</button>
-    <button type="button" class="btn-line tt-range-reset" data-action="tt-reset-range">显示全部</button>
+    <button type="button" class="btn tt-range-apply" data-action="tt-apply-range" title="保存为当前项目的默认显示范围">应用范围</button>
+    <button type="button" class="btn-line tt-range-reset" data-action="tt-reset-range" title="临时查看全部日期，不修改已保存范围">显示全部</button>
+    <button class="btn-line tt-channel-manage" data-action="tt-categories">${ttIcon("layers")}管理传播类别</button>
    </div>
   </div>`;
  const stats=`
   <div class="production-stats">
-   <div class="production-stat"><span>业务条目</span><strong>${tasks.length}</strong><small>按七大类别与二级内容配置</small></div>
+   <div class="production-stat"><span>业务条目</span><strong>${tasks.length}</strong><small>按业务类别与二级内容配置</small></div>
    <div class="production-stat"><span>进行中</span><strong>${active}</strong><small>按事项状态统计</small></div>
    <div class="production-stat"><span>已完成</span><strong>${done}</strong><small>按事项状态统计</small></div>
   </div>`;
@@ -169,7 +375,6 @@ function pageProduction(){
   <div class="production-page-head">
    <div><div class="eyebrow">TOTAL TIMELINE WORKSPACE</div><h1>总TIMELINE</h1><p>独立项目库 · 业务分类排期 · Excel 式传播规划</p></div>
    <div class="tt-project-tools">
-    <button class="btn-line tt-project-setting" data-action="tt-edit-project">项目设置</button>
     <button class="btn tt-project-new" data-action="tt-new-project">＋ 新建项目</button>
    </div>
   </div>
@@ -177,7 +382,6 @@ function pageProduction(){
   <section class="panel production-panel">
    <div class="production-panel-top">
     <div class="production-tabs" role="tablist" aria-label="总TIMELINE视图">${taskTab}${propTab}</div>
-    ${tabTasks?`<div class="production-panel-title"><div><h2>任务排期</h2><p>按七大业务类别维护内容、上线时间、制作 Deadline、负责人和细化节点。</p></div></div>`:""}
     ${controls}
    </div>
    <div class="production-sheet-wrap ${tabTasks?"timeline-sheet-wrap":"propagation-sheet-wrap"}">${tabTasks?taskContent:propContent}</div>
@@ -214,11 +418,12 @@ function renderTotalTimelineTaskTable(project,rows){
   if(first){for(let j=i+1;j<ordered.length&&ordered[j].category===t.category;j++)span++;}
   body+="<tr>";
   if(first)body+=`<td class="tt-cat-cell tt-editable-cell ${ttCategoryClass(t.categoryTemplate||t.category)}" data-tt-label="business" data-tt-label-id="${esc(t.id)}" title="双击编辑业务类别" rowspan="${span}"><span>${esc(t.category)}</span></td>`;
-  body+=`<td class="tt-subcat-cell tt-editable-cell" ${editAttrs(t,"subcategory")}><strong>${esc(t.subcategory||"待选择")}</strong></td>`;
+  const nodes=ttNodeText(t);
+  body+=`<td class="tt-subcat-cell tt-editable-cell" ${editAttrs(t,"subcategory")}><strong>${esc(t.subcategory||"待选择")}</strong>${t.batch?`<span class="tt-batch-name" title="双击编辑名称">${esc(t.batch)}</span>`:""}</td>`;
   body+=`<td class="tt-date-cell tt-editable-cell" ${editAttrs(t,"publish")}>${t.publish?`<span class="tt-date-value">${esc(t.publish).replace(/\r?\n/g,"<br>")}</span>`:`<span class="tt-muted-dash">—</span>`}</td>`;
   body+=`<td class="tt-deadline-cell tt-editable-cell" ${editAttrs(t,"deadline")}>${t.deadline?`<span class="tt-deadline-value">${esc(t.deadline).replace(/\r?\n/g,"<br>")}</span>`:`<span class="tt-muted-dash">—</span>`}</td>`;
   body+=`<td class="tt-owner-cell tt-editable-cell" ${editAttrs(t,"owner")}>${ownerMarkup(people.get(t.ownerId)?.name||t.owner)}</td>`;
-  body+=`<td class="tt-detail-cell tt-editable-cell" ${editAttrs(t,"detail")}>${t.detail?`<div class="detail-lines">${esc(t.detail).replace(/\r?\n/g,"<br>")}</div>`:`<span class="tt-muted-dash">—</span>`}</td>`;
+  body+=`<td class="tt-detail-cell tt-editable-cell" ${editAttrs(t,"detail")}>${nodes?`<div class="detail-lines">${esc(nodes).replace(/\r?\n/g,"<br>")}</div>`:`<span class="tt-muted-dash">—</span>`}</td>`;
   body+=`<td class="tt-status-cell tt-editable-cell" ${editAttrs(t,"status")}><span class="tt-status tt-status-${taskStatusStyle[t.status]||"pending"}">${esc(t.status||"待更新")}</span></td></tr>`;
  });
  return `<div class="production-table-scroll tt-task-scroll"><table class="production-table tt-task-table"><thead><tr>
@@ -319,6 +524,7 @@ function ttModalMarkup(){
     </div>
    </section></div>`;
  }
+ if(modal.type==="categories")return ttCategoryDialog(modal);
  if(modal.type==="project"){
   const project=modal.mode==="edit"?ttCurrentProject():null;
   return `<div class="dialog-back tt-dialog-back" data-action="tt-close-modal"><section class="dialog tt-dialog" data-action="stop">
@@ -336,19 +542,17 @@ function ttModalMarkup(){
  if(modal.type==="task"){
   const p=ttCurrentProject();
   const task=modal.id?(p?.tasks||[]).find(t=>t.id===modal.id):null;
-  const cat=task?.category||ttBusinessCategories(p)[0];
+  const cat=task?.category||(productionUI.category==="all"?ttBusinessCategories(p)[0]:productionUI.category);
   return `<div class="dialog-back tt-dialog-back" data-action="tt-close-modal"><section class="dialog tt-dialog" data-action="stop">
-   <div class="panel-head"><div><div class="eyebrow">TASK DETAIL · ${esc(p?.name||"")}</div><h2>${task?"编辑排期条目":"新增排期条目"}</h2><p>类别和内容使用总TIMELINE统一业务分类。</p></div><button class="btn-line" data-action="tt-close-modal">关闭 ×</button></div>
+   <div class="panel-head"><div><div class="eyebrow">TASK DETAIL · ${esc(p?.name||"")}</div><h2>${task?"编辑排期条目":"新增排期条目"}</h2></div><button class="btn-line" data-action="tt-close-modal">关闭 ×</button></div>
    <div class="grid-2">
     <label class="field">类别<select id="ttTaskCategory">${ttBusinessCategories(p).map(c=>`<option value="${esc(c)}" ${cat===c?"selected":""}>${esc(c)}</option>`).join("")}</select></label>
-    <label class="field">内容<select id="ttTaskSubcategory">${ttSubcategoryOptions(cat,task?.subcategory||"")}</select></label>
     <label class="field">上线时间<input type="text" id="ttTaskPublish" value="${esc(task?.publish||"")}" placeholder="例如：2026-12-20"></label>
-    <label class="field">制作 Deadline<input type="text" id="ttTaskDeadline" value="${esc(task?.deadline||"")}" placeholder="例如：2026-12-18 Final"></label>
     <label class="field">负责人<select id="ttTaskOwner">${people.ownerOptions(task)}</select></label>
     <label class="field">状态<select id="ttTaskStatus">${taskStatuses.map(v=>`<option value="${v}" ${(task?.status||"待更新")===v?"selected":""}>${v}</option>`).join("")}</select></label>
    </div>
-   <label class="field">细化时间 / 节点<textarea id="ttTaskDetail" rows="5" placeholder="每行填写一个时间节点">${esc(task?.detail||"")}</textarea></label>
-   <div class="tt-modal-actions">${task?`<button class="btn-danger" data-action="tt-delete-task" data-id="${esc(task.id)}">删除事项</button>`:""}<div class="toolbar"><button class="btn-line" data-action="tt-close-modal">取消</button><button class="btn" data-action="tt-save-task" data-id="${esc(task?.id||"")}">保存事项</button></div></div>
+   <label class="field">细化时间 / 节点<textarea id="ttTaskDetail" rows="5" placeholder="每行填写一个时间节点">${esc(ttNodeText(task))}</textarea></label>
+   <div class="tt-modal-actions">${task?`<button class="btn-danger" data-action="tt-delete-task" data-id="${esc(task.id)}">删除事项</button>`:""}<div class="toolbar"><button class="btn-line" data-action="tt-close-modal">取消</button><button class="btn" data-action="tt-save-task" data-id="${esc(task?.id||"")}">${task?"保存事项":ttSaveLabel(cat)}</button></div></div>
   </section></div>`;
  }
 
@@ -563,13 +767,16 @@ function ttCommitInlineEdit(editor,save){
  const task=(p?.tasks||[]).find(t=>t.id===id);
  if(save&&task){
   const value=String(editor.value??"").trim();
-  if(field==="subcategory"&&!ttBusinessContents(task.category).includes(value)){
-   toast("请选择当前类别下的有效交付内容");
+  if((field==="subcategory"||field==="batch")&&!value){
+   toast("请输入交付内容");
    ttRefreshTaskTable();
    return;
   }
   if(field==="owner")Object.assign(task,ownerSelection(value,task));
-  else task[field]=value;
+  else {
+   if(field==="batch")task.detail=ttNodeText(task);
+   task[field]=value;
+  }
   ttSaveProjects();
   ttRefreshTaskTable();
   toast("单元格已保存");
@@ -593,12 +800,12 @@ function ttBeginInlineEdit(e){
  const cell=e.target.closest("td[data-tt-edit-field]");
  if(!cell||cell.querySelector(".tt-inline-editor"))return;
  if(state.page!=="production"||productionUI.tab!=="tasks")return;
- const id=cell.dataset.ttEditId,field=cell.dataset.ttEditField;
+ const id=cell.dataset.ttEditId,field=e.target.closest(".tt-batch-name")?"batch":cell.dataset.ttEditField;
  const p=ttCurrentProject();
  const task=(p?.tasks||[]).find(t=>t.id===id);
- if(!task||!["subcategory","publish","deadline","owner","detail","status"].includes(field))return;
+ if(!task||!["batch","subcategory","publish","deadline","owner","detail","status"].includes(field))return;
  e.preventDefault();
- const current=String(task[field]??"");
+ const current=field==="detail"?ttNodeText(task):String(task[field]??"");
  ttOpenInlineCell(cell);
  let editor;
  if(field==="owner"){
@@ -606,10 +813,19 @@ function ttBeginInlineEdit(e){
   editor.className="tt-inline-editor";
   editor.setAttribute("aria-label","负责人");
   editor.innerHTML=people.ownerOptions(task);
- }else if(field==="subcategory"||field==="status"){
+ }else if(field==="subcategory"){
+  editor=document.createElement("input");
+  editor.className="tt-inline-editor";
+  editor.value=current;
+  const list=document.createElement("datalist");
+  list.id="ttInlineSuggestions";
+  list.innerHTML=ttContentSuggestions(task.category);
+  cell.append(list);
+  editor.setAttribute("list",list.id);
+ }else if(field==="status"){
   editor=document.createElement("select");
   editor.className="tt-inline-editor";
-  const options=field==="status"?taskStatuses:ttBusinessContents(task.category);
+  const options=taskStatuses;
   options.forEach(value=>{
    const option=document.createElement("option");
    option.value=value;option.textContent=value;editor.appendChild(option);
@@ -672,20 +888,16 @@ function ttFinishLabelEdit(editor,save){
  const rows=kind==="business"?project.tasks:project.propagation.rows;
  const row=kind==="business"?rows.find(task=>task.id===key):rows[Number(key)];
  if(save&&row&&value){
-  if(kind==="channel"){
-   row.channel=value;
+  if(kind==="business"){
+   ttSaveCategory(project,row.category,value);
   }else{
-   const previous=row.category;
-   const group=kind==="business"
-    ?rows.filter(item=>item.category===previous)
-    :rows.slice(Number(key),Number(key)+editor.closest("td").rowSpan);
-   for(const item of group){
-    item.categoryTemplate??=previous;
+   if(kind==="channel")row.channel=value;
+   else for(const item of rows.slice(Number(key),Number(key)+editor.closest("td").rowSpan)){
+    item.categoryTemplate??=item.category;
     item.category=value;
    }
-   if(kind==="business"&&productionUI.category===previous)productionUI.category=value;
+   ttSaveProjects();
   }
-  ttSaveProjects();
  }else if(save&&!value){
   toast("名称不能为空");
  }
@@ -693,6 +905,14 @@ function ttFinishLabelEdit(editor,save){
  else ttRefreshPropagationTable();
 }
 function ttInlineEditorKeydown(e){
+ if(productionUI.modal?.draft&&e.key==="Enter"&&!e.isComposing&&e.target.matches("#ttCategoryName,[data-content-index]")){
+  e.preventDefault();
+  const index=e.target.id==="ttCategoryName"?0:Number(e.target.dataset.contentIndex)+1;
+  const next=$(`[data-content-index="${index}"]`);
+  if(next)next.focus();
+  else ttCategoryAction("tt-add-content",e.target);
+  return;
+ }
  if(productionUI.modal?.type==="strategy"){
   if(e.key==="Escape")ttCloseModal();
   if(e.key==="Enter"&&e.ctrlKey&&!e.isComposing){e.preventDefault();ttSaveStrategy(false);}
@@ -715,12 +935,14 @@ function ttInlineEditorFocusout(e){
  },0);
 }
 function action(a,el){
+ if(["tt-categories","tt-new-category","tt-add-content","tt-remove-content","tt-rename-category","tt-remove-category","tt-save-category"].includes(a))return ttCategoryAction(a,el);
+ if(a==="tt-add-task"&&!ttBusinessCategories().length){ttOpenModal({type:"categories"});toast("请先新增业务类别");return;}
  if(a==="tt-save-strategy"||a==="tt-delete-strategy"){ttSaveStrategy(a==="tt-delete-strategy");return;}
  if(a==="tt-apply-range"||a==="tt-reset-range"){
   const project=ttCurrentProject();
   if(!project)return;
   if(a==="tt-reset-range"){
-   propagationRanges.delete(project.id);
+   showFullPlan.add(project.id);
   }else{
    const startField=$("#ttRangeStart"),endField=$("#ttRangeEnd");
    const start=startField.value,end=endField.value;
@@ -730,7 +952,9 @@ function action(a,el){
    if(diff(start,end)+1>maxPropagationDays){
     toast(`一次最多显示 ${maxPropagationDays} 天，请缩小日期范围`);return;
    }
-   propagationRanges.set(project.id,{start,end});
+   showFullPlan.delete(project.id);
+   project.propagation.displayRange={start,end};
+   ttSaveProjects();
   }
   render();
   return;
@@ -760,23 +984,36 @@ function action(a,el){
  }
  if(a==="tt-add-task"){ttOpenModal({type:"task",id:null});return;}
  if(a==="tt-edit-task"){ttOpenModal({type:"task",id:el.dataset.id});return;}
-if(a==="tt-save-task"){
+ if(a==="tt-save-task"){
   const p=ttCurrentProject();if(!p)return;
-  const category=$("#ttTaskCategory")?.value||"商务部分";
-  const subcategory=$("#ttTaskSubcategory")?.value||"";
-  if(!subcategory){toast("请选择内容");return;}
-  const item={
-   id:el.dataset.id||`TT-TASK-${Date.now()}`,
-   category,subcategory,
-   publish:$("#ttTaskPublish")?.value.trim()||"",
-   deadline:$("#ttTaskDeadline")?.value.trim()||"",
-   ...ownerSelection($("#ttTaskOwner").value,p.tasks.find(task=>task.id===el.dataset.id)),
-   detail:$("#ttTaskDetail")?.value.trim()||"",
-   status:$("#ttTaskStatus")?.value||"待更新"
+  const category=$("#ttTaskCategory").value;
+  const task=p.tasks.find(t=>t.id===el.dataset.id);
+  if(el.dataset.id&&!task)return;
+  const fields={
+   category,
+   publish:$("#ttTaskPublish").value.trim(),
+   ...ownerSelection($("#ttTaskOwner").value,task),
+   detail:$("#ttTaskDetail").value.trim(),
+   status:$("#ttTaskStatus").value
   };
-  const idx=p.tasks.findIndex(t=>t.id===item.id);
-  if(idx>=0)p.tasks[idx]={...p.tasks[idx],...item};else p.tasks.push(item);
-  ttSaveProjects();productionUI.modal=null;render();toast(idx>=0?"排期条目已更新":"排期条目已新增");return;
+  if(task){
+   if(task.category!==category)task.categoryTemplate=category;
+   Object.assign(task,fields);
+  }else{
+   const contents=ttBusinessContents(category);
+   if(!contents.length){toast("请先在管理类别中添加交付内容");return;}
+   const group=p.tasks.filter(t=>t.category===category);
+   const stamp=Date.now();
+   contents.forEach((subcategory,index)=>{
+    const blank=group.find(t=>t.subcategory===subcategory&&!t.batch&&!t.publish&&!t.deadline&&!t.owner&&!t.ownerId&&
+     !t.detail&&!t.sourceItems?.length&&(!t.status||t.status===taskStatuses[0]));
+    if(blank)Object.assign(blank,fields);
+    else p.tasks.push({...fields,id:`TT-TASK-${stamp}-${index}`,subcategory,deadline:"",
+     categoryTemplate:group[0]?.categoryTemplate||category,sourceItems:[]});
+   });
+  }
+  if(productionUI.category!=="all")productionUI.category=category;
+  ttSaveProjects();productionUI.modal=null;render();toast(task?"排期条目已更新":"排期已保存");return;
  }
   if(a==="tt-delete-task"){
   const p=ttCurrentProject();if(!p)return;
@@ -792,10 +1029,24 @@ function change(e){
   productionUI.category=e.target.value;refresh(pageProduction());return;
  }
  if(e.target.id==="ttTaskCategory"){
-  const sub=$("#ttTaskSubcategory");if(sub)sub.innerHTML=ttSubcategoryOptions(e.target.value,"");return;
+  if(!productionUI.modal?.id)$('[data-action="tt-save-task"]').textContent=ttSaveLabel(e.target.value);
  }
 }
 function input(e){
+ const draft=productionUI.modal?.draft;
+ if(draft&&e.target.id==="ttCategoryName"){
+  draft.name=e.target.value;
+  if(productionUI.modal.name===undefined)$('[data-action="tt-save-category"]').textContent=ttCategorySaveLabel(draft.name);
+  return;
+ }
+ if(draft&&e.target.hasAttribute("data-batch-index")){
+  draft.rows[Number(e.target.dataset.batchIndex)].batch=e.target.value;
+  return;
+ }
+ if(draft&&e.target.hasAttribute("data-content-index")){
+  draft.rows[Number(e.target.dataset.contentIndex)].value=e.target.value;
+  return;
+ }
  if(e.target.id!=="totalTimelineSearch")return;
  // Search inputs support text selection, so keep the caret through the render.
  const pos=e.target.selectionStart;

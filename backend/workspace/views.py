@@ -137,6 +137,9 @@ def valid_total_timeline(items):
             return False
         if not all(valid_date(item.get(key)) for key in ("startDate", "endDate")):
             return False
+        categories = item.get("businessCategories", [])
+        if not strings(categories) or any(not name.strip() or name == "all" for name in categories):
+            return False
         tasks, plan = item.get("tasks"), item.get("propagation")
         if not isinstance(tasks, list) or not isinstance(plan, dict):
             return False
@@ -145,8 +148,14 @@ def valid_total_timeline(items):
         if not all(isinstance(task, dict) and all(isinstance(task.get(key), str) for key in
                    ("id", "category", "subcategory", "publish", "deadline", "owner", "detail", "status")) for task in tasks):
             return False
+        if "displayRange" in plan:
+            bounds = plan["displayRange"]
+            if not isinstance(bounds, dict) or not all(valid_date(bounds.get(k)) for k in ("start", "end")):
+                return False
+            if not 0 <= (date.fromisoformat(bounds["end"]) - date.fromisoformat(bounds["start"])).days < 366:
+                return False
         dates, strategy, rows = (plan.get(key) for key in ("dates", "strategy", "rows"))
-        if not strings(dates) or not 1 <= len(dates) <= 120 or not isinstance(strategy, list) or not isinstance(rows, list):
+        if not strings(dates) or not 1 <= len(dates) <= 366 or not isinstance(strategy, list) or not isinstance(rows, list):
             return False
         for phase in strategy:
             if not isinstance(phase, dict) or not isinstance(phase.get("text"), str):

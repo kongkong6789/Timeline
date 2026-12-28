@@ -12,6 +12,7 @@
     "exceljs": "^4.4.0",
     "html-to-image": "^1.11.13",
     "jspdf": "^4.2.1",
+    "libarchive.js": "^2.0.2",
     "vue": "^3.5.0"
   },
   "devDependencies": {

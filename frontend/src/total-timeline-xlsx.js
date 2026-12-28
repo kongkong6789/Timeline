@@ -36,7 +36,8 @@ export async function downloadTotalTimeline(table, filename) {
       if (across === 1) sheet.getColumn(column).width = Math.min(48, Math.max(12, Math.round(cell.getBoundingClientRect().width / 8)))
       column += across
     }
-    sheet.getRow(rowNumber).height = 28
+    sheet.getRow(rowNumber).height = row.querySelector('.tt-batch-name')
+      ? Math.min(409, Math.max(60, Math.ceil(row.getBoundingClientRect().height * 0.85))) : 28
   }
   const buffer = await workbook.xlsx.writeBuffer()
   const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))

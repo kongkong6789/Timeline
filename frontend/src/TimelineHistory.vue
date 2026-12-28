@@ -1,4 +1,6 @@
 <script setup>
+import AttachmentPreview from './AttachmentPreview.vue'
+const selectedFile=ref(null)
 import {computed, ref, watch, onMounted} from 'vue'
 import {historyRequest} from './workspace.js'
 const props = defineProps({calendar:Function,projects:Array, selected:String, total:Boolean})
@@ -87,6 +89,7 @@ async function restore(){
  </div>
  <footer><small>{{versions.length===1?'当前为首个版本，保存修改后可恢复。':'恢复仅影响所选项目，当前版本会保留。'}}</small>
  <button class="btn" :disabled="restoring||!preview||active?.id===versions[0]?.id" @click="restore">{{restoring?'正在恢复…':'恢复此版本'}}</button></footer>
+ <AttachmentPreview v-if="selectedFile" :file="selectedFile" @close="selectedFile=null" />
  <dialog ref="details" class="history-detail" aria-label="历史节点详情" @cancel.stop>
    <header><h2>{{heading}} · 只读</h2><button class="btn-line" aria-label="关闭详情" @click="details.close()">✕</button></header>
    <section>
@@ -99,7 +102,10 @@ async function restore(){
      <h4>交付物</h4>
      <div v-for="d in item.deliverables" :key="d" class="output">
       {{d}}
-      <a v-for="file in (item.deliveryAttachments||[]).filter(f=>f.item===d)" :key="file.id" :href="'/api/workspace/attachments/'+encodeURIComponent(file.id)+'/'" download>{{file.name}}</a>
+      <template v-for="file in (item.deliveryAttachments||[]).filter(f=>f.item===d)" :key="file.id">
+       <button class="btn-line" @click="selectedFile=file">预览</button>
+       <a :href="'/api/workspace/attachments/'+encodeURIComponent(file.id)+'/'" download>下载</a>
+      </template>
       <small v-if="!item.deliveryAttachments?.some(f=>f.item===d)">未上传</small>
      </div>
      <p v-if="!item.deliverables.length">暂无交付物</p>
