@@ -1,0 +1,98 @@
+/* Keep native selection, keyboard handling and positioning. */
+@supports (appearance: base-select) and selector(::picker(select)) {
+  select:not([multiple], [size]),
+  select:not([multiple], [size])::picker(select) {
+    appearance: base-select !important;
+  }
+
+  select:not([multiple], [size]) {
+    cursor: pointer;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+
+  select:not([multiple], [size])::picker-icon {
+    content: "";
+    width: 6px;
+    height: 6px;
+    flex: none;
+    margin: -3px 4px 0 auto;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    opacity: .68;
+    transform: rotate(45deg);
+  }
+
+  select:open::picker-icon {
+    rotate: 180deg;
+    translate: 0 3px;
+  }
+
+  :is(.toolbar-select-wrap, .tt-filter-wrap) select::picker-icon {
+    display: none;
+  }
+
+  select:not([multiple], [size])::picker(select) {
+    min-width: min(158px, 90vw);
+    max-width: min(440px, 94vw);
+    max-height: min(360px, 50dvh);
+    margin-block: 5px;
+    padding: 6px;
+    background: white;
+    border: 1px solid #dfe7eb;
+    border-radius: 13px;
+    box-shadow: 0 12px 34px #102f451c, 0 2px 6px #102f450a;
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
+  }
+
+  select:not([multiple], [size]) option:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: white;
+    color: #324659;
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.5;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  select:not([multiple], [size]) option:is(:hover, :focus-visible) {
+    background: #f2f6f8;
+  }
+
+  select:not([multiple], [size]) option:checked {
+    background: #e6f6f2;
+    color: #067569;
+    font-weight: 600;
+  }
+
+  select:not([multiple], [size]) option:focus-visible {
+    outline: 1px solid #85bfb7;
+    outline-offset: -1px;
+  }
+
+  select:not([multiple], [size]) option::checkmark {
+    order: 1;
+    margin-left: auto;
+    content: "";
+    width: 6px;
+    height: 11px;
+    flex: none;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-2px) rotate(45deg);
+  }
+
+  select:not([multiple], [size]) option:disabled,
+  select:not([multiple], [size]):disabled {
+    color: #94a2ac;
+    cursor: default;
+  }
+}
