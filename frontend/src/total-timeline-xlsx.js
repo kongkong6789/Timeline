@@ -13,6 +13,7 @@ export async function downloadTotalTimeline(table, filename) {
   if (!table || !filename) return false
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet(table.classList.contains('propagation-table') ? '传播规划' : '任务排期')
+  if (table.querySelector('th.tt-day')) sheet.views = [{state:'frozen',xSplit:2,ySplit:1}]
   for (const [index, row] of [...table.rows].entries()) {
     const rowNumber = index + 1
     let column = 1
@@ -27,7 +28,7 @@ export async function downloadTotalTimeline(table, filename) {
       output.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
       const chip = cell.querySelector('.tt-date-value,.tt-deadline-value,.tt-owner-note,.tt-status,.pm-content.has-content > span')
       const style = getComputedStyle(chip || cell)
-      const color = excelColor(style.color)
+      const color = cell.matches('td.tt-day') ? 'FF000000' : excelColor(style.color)
       const background = excelColor(style.backgroundColor) || excelColor(getComputedStyle(cell).backgroundColor)
       if (color) output.font = { color: { argb: color }, bold: Number(style.fontWeight) >= 600 }
       if (background) output.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: background } }
@@ -36,15 +37,18 @@ export async function downloadTotalTimeline(table, filename) {
       if (across === 1) sheet.getColumn(column).width = Math.min(48, Math.max(12, Math.round(cell.getBoundingClientRect().width / 8)))
       column += across
     }
-    sheet.getRow(rowNumber).height = row.querySelector('.tt-batch-name')
-      ? Math.min(409, Math.max(60, Math.ceil(row.getBoundingClientRect().height * 0.85))) : 28
+    const lines = Math.max(0,...Array.from(row.querySelectorAll('.tt-day.scheduled'),c=>c.innerText.split('\n').reduce((sum,line)=>sum+Math.ceil(line.length/12),0)))
+    sheet.getRow(rowNumber).height = row.querySelector('.tt-batch-name,.tt-day.scheduled')
+      ? Math.min(409, Math.max(60, lines*18+10, Math.ceil(row.getBoundingClientRect().height * 0.85))) : 28
   }
   const buffer = await workbook.xlsx.writeBuffer()
   const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
   const link = document.createElement('a')
   link.href = url
   link.download = filename + '.xlsx'
+  document.body.append(link)
   link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 0)
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 60000)
   return true
 }

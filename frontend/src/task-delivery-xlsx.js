@@ -21,6 +21,8 @@ export async function downloadDeliveryXlsx(rows, filename) {
   const link = document.createElement('a')
   link.href = url
   link.download = filename + '.xlsx'
+  document.body.append(link)
   link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 0)
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 60000)
 }

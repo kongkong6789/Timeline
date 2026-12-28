@@ -40,7 +40,7 @@ export async function downloadTotalTimelinePdf(tables, filename, sheetClass = 't
       const rowBottoms = rows.filter((_, index) => !blockedBreaks.has(index)).map(row =>
         row.getBoundingClientRect().bottom - bounds.top,
       )
-      const canvas = await toCanvas(sheet, { pixelRatio: 2, skipFonts: true, backgroundColor: '#ffffff' })
+      const canvas = await toCanvas(sheet, { pixelRatio: tables.length > 6 ? 1.5 : 2, skipFonts: true, backgroundColor: '#ffffff' })
       const pixelScale = canvas.width / bounds.width
       const breaks = rowBottoms.map(bottom => Math.round(bottom * pixelScale))
       const pagePixels = Math.floor(pageHeight * canvas.width / pageWidth)
@@ -54,7 +54,9 @@ export async function downloadTotalTimelinePdf(tables, filename, sheetClass = 't
         page.width = canvas.width
         page.height = bottom - top
         page.getContext('2d').drawImage(canvas, 0, top, page.width, page.height, 0, 0, page.width, page.height)
-        pdf.addImage(page, 'PNG', margin, margin, pageWidth, page.height * pageWidth / page.width, undefined, 'FAST')
+        const blob = await new Promise(resolve => page.toBlob(resolve, 'image/jpeg', 0.94))
+        if (!blob) throw new Error('PDF 页面生成失败')
+        pdf.addImage(new Uint8Array(await blob.arrayBuffer()), 'JPEG', margin, margin, pageWidth, page.height * pageWidth / page.width)
         page.width = page.height = 0
         top = bottom
       }

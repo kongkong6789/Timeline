@@ -1,3 +1,4 @@
+import { matches } from './timeline-search.js'
 import { taskStatuses } from './task-status.js'
 export function useTotalTimeline({ people, $, esc, iso, addDays, diff, toast, render, renderOverlay, saveState, refresh, nextTick, state }) {
 let totalTimelineProjects=[];
@@ -12,7 +13,14 @@ const earliestPropagationDate="1900-01-01";
 const latestPropagationDate="2200-12-31";
 const productionUI={tab:"tasks",projectId:"",search:"",category:"all",modal:null};
 const channels=[["MKT Owned", "微信"], ["MKT Owned", "集团抖音\n集团视频号\n集团微博"], ["MKT Owned", "集团小红书"], ["MKT Owned", "UGC官方互动"], ["MKT Owned", "IHG/GM/酒店员工"], ["MKT Owned", "Mini Program"], ["MKT Owned", "APP"], ["合作方", "线上渠道"], ["合作方", "星河旅馆上海站"], ["Offline Activation", "EVEN酒店"], ["PR Amplification", "新闻稿"], ["PR Amplification", "Owned Channel"], ["PR Amplification", "PR朋友圈"], ["PR Amplification", "媒体合作"], ["Development MKT Amplification", "微信"], ["Development MKT Amplification", "媒体合作"], ["Social Amplification", "娱乐营销号"], ["Social Amplification", "文化发声、\n生活方式种草、\n圈层共鸣"]];
-const totalTimelineCategories = {"商务部分":["报价","合同"],"视频":["TVC","Social video"],"设计":["KV","海报","微信公众号长图文"],"策划文案":["方案","文案"],"周边物料":["实体周边","包材"],"线下物料":["大展板","Popup"],"传播":["小红书","抖音","视频号"]};
+const totalTimelineCategories = {"商务":["报价","合同"],"方案":["方案","文案"],"视频":["TVC","Social video"],"设计":["KV","海报","微信公众号长图文"],"线下物料":["大展板","Popup"],"周边物料":["实体周边","包材"],"传播":["小红书","抖音","视频号"]};
+const categoryAliases=new Map(Object.entries({"商务部分": "商务", "策划文案": "方案", "策划方案": "方案", "传播部分": "传播"}));
+const categoryLabelOf=name=>categoryAliases.get(name)||name;
+const categoryOrder=Object.keys(totalTimelineCategories);
+function categoryRank(name){
+ const rank=categoryOrder.indexOf(categoryLabelOf(name));
+ return rank<0?categoryOrder.length:rank;
+}
 const taskStatusStyle={"待确认":"review","进行中":"active","已完成":"done"};
 function ttCurrentProject(){return totalTimelineProjects.find(p=>p.id===productionUI.projectId)||totalTimelineProjects[0]||null;}
 function saveSelection(){
@@ -42,17 +50,8 @@ function ttCreateCategoryRows(){
  });
  return rows;
 }
-function ttNewPropagationPlan(start,end){
- const dates=ttDateLabels(start,end);
- return {
-  dates,
-  strategy:[],
-  rows:channels.map(([category,channel])=>({
-   category,
-   channel,
-   cells:dates.map(()=>({span:1,text:""}))
-  }))
- };
+function ttNewPropagationPlan(start){
+ return {startDate:start,dates:ttDateLabels(start,start),strategy:[],rows:[]};
 }
 function ttNewProjectObject(name,brand,startDate,endDate){
  const start=startDate||iso(new Date()),end=endDate||addDays(start,13);
@@ -66,23 +65,28 @@ function ttNewProjectObject(name,brand,startDate,endDate){
  };
 }
 function ttCategoryClass(name){
- const map={"商务部分":"cat-business","视频":"cat-video","设计":"cat-design","策划方案":"cat-copy","策划文案":"cat-copy","周边物料":"cat-merch","线下物料":"cat-offline","传播部分":"cat-social","传播":"cat-social"};
+ const map={"商务":"cat-business","方案":"cat-copy","商务部分":"cat-business","视频":"cat-video","设计":"cat-design","策划方案":"cat-copy","策划文案":"cat-copy","周边物料":"cat-merch","线下物料":"cat-offline","传播部分":"cat-social","传播":"cat-social"};
  return Object.hasOwn(map,name)?map[name]:"cat-default";
 }
 function ttBusinessCategories(project=ttCurrentProject()){
  const tasks=project?.tasks||[];
  const renamed=new Set(tasks.filter(task=>task.categoryTemplate&&task.categoryTemplate!==task.category).map(task=>task.categoryTemplate));
  return [...new Set([
-  ...(project?.businessCategories??Object.keys(totalTimelineCategories).filter(category=>!renamed.has(category))),
+  ...(project?.businessCategories??categoryOrder.filter(category=>![...renamed,...tasks.map(t=>t.category)].some(n=>categoryLabelOf(n)===category))),
   ...tasks.map(task=>task.category),
- ])];
+ ])].sort((a,b)=>categoryRank(a)-categoryRank(b));
 }
-function ttBusinessContents(category){
- const tasks=(ttCurrentProject()?.tasks||[]).filter(task=>task.category===category);
+function ttBusinessContents(category,project=ttCurrentProject()){
+ const tasks=(project?.tasks||[]).filter(task=>task.category===category);
  return [...new Set(tasks.map(task=>task.subcategory))].filter(Boolean);
 }
+function ttNewTaskContents(category){
+ const existing=ttBusinessContents(category);
+ const standard=categoryLabelOf(category);
+ return existing.length||!categoryOrder.includes(standard)?existing:totalTimelineCategories[standard];
+}
 function ttSaveLabel(category){
- const count=ttBusinessContents(category).length;
+ const count=ttNewTaskContents(category).length;
  return count>1?`保存全部 ${count} 项`:"保存事项";
 }
 function ttContentSuggestions(category){
@@ -114,8 +118,8 @@ function ttCategoryDialog(modal){
  let body;
  if(draft){
   body=`<div class="tt-category-fields">
-   <label class="field">类别名称<input type="text" id="ttCategoryName" ${editing?'placeholder="输入类别名称"':'list="ttCategoryOptions" placeholder="输入新类别或选择已有类别"'} value="${esc(draft.name)}"></label>
-   ${editing?"":`<datalist id="ttCategoryOptions">${names.map(n=>`<option value="${esc(n)}"></option>`).join("")}</datalist>`}
+   <label class="field">类别名称<input type="text" id="ttCategoryName" ${editing?'placeholder="输入类别名称"':'list="ttCategoryOptions" placeholder="输入新类别或选择已有类别"'} value="${esc(campaign?draft.name:categoryLabelOf(draft.name))}"></label>
+   ${editing?"":`<datalist id="ttCategoryOptions">${names.map(n=>`<option value="${esc(campaign?n:categoryLabelOf(n))}"></option>`).join("")}</datalist>`}
    <div class="tt-content-head"><strong>${itemLabel}</strong><span class="tt-category-count">${draft.rows.length}</span>
     <button data-action="tt-add-content">${icon("plus")}新增${campaign?"渠道":"内容"}</button></div>
    <div class="tt-content-list">${draft.rows.map((row,i)=>`
@@ -134,7 +138,7 @@ function ttCategoryDialog(modal){
    const template=campaign?name:project.tasks.find(t=>t.category===name)?.categoryTemplate||name;
    return `<div class="tt-category-row">
     <span class="tt-folder ${ttCategoryClass(template)}">${icon("folder")}</span>
-    <div class="tt-category-info"><strong>${esc(name)}</strong><span class="tt-category-count">${contents.length}</span>
+    <div class="tt-category-info"><strong>${esc(campaign?name:categoryLabelOf(name))}</strong><span class="tt-category-count">${contents.length}</span>
      <small>${contents.map(esc).join("  ·  ")||"暂无内容"}</small></div>
     <button class="tt-icon-btn" data-action="tt-rename-category" data-name="${esc(name)}" aria-label="编辑${esc(name)}" title="编辑类别与${itemLabel}">${icon("edit")}</button>
     <button class="tt-icon-btn tt-remove" data-action="tt-remove-category" data-name="${esc(name)}" aria-label="删除${esc(name)}" title="删除类别及其全部${itemLabel}和排期">${icon("trash")}</button>
@@ -150,10 +154,11 @@ function ttCategoryDialog(modal){
 }
 function ttCategorySaveLabel(name){
  if(productionUI.tab==="propagation")return ttCurrentProject().propagation.rows.some(r=>r.category===name.trim())?"追加渠道":"保存类别";
- return ttBusinessCategories().includes(name.trim())?"追加交付内容":"保存并新增排期";
+ return ttBusinessCategories().some(n=>categoryLabelOf(n)===categoryLabelOf(name.trim()))?"追加交付内容":"保存并新增排期";
 }
 function ttSaveCategory(project,previous,name,rows){
  const names=ttBusinessCategories(project);
+ name=names.find(n=>categoryLabelOf(n)===categoryLabelOf(name))||categoryLabelOf(name);
  if(!name||name==="all"){toast("请输入有效的类别名称");return false;}
  const creating=previous===undefined;
  if(!creating&&name!==previous&&names.includes(name)){toast("该业务类别已存在");return false;}
@@ -288,12 +293,12 @@ function ttNodeText(task){
  if(!task?.batch||detail.split(/\r?\n/,1)[0]!==task.batch)return detail;
  return detail.slice(task.batch.length).replace(/^\r?\n/,"");
 }
-function ttTaskMatches(task){
+function ttTaskMatches(task,category=productionUI.category){
  const q=(productionUI.search||"").trim().toLowerCase();
  if(state.mineOnly&&(!state.personId||task.ownerId!==state.personId))return false;
- if(productionUI.category!=="all"&&task.category!==productionUI.category)return false;
+ if(category!=="all"&&task.category!==category)return false;
  if(!q)return true;
- return [task.category,task.subcategory,task.batch||"",task.publish,task.deadline,people.get(task.ownerId)?.name||task.owner,task.detail,task.status].join(" ").toLowerCase().includes(q);
+ return matches(q,[categoryLabelOf(task.category),task.category,task.subcategory,task.batch,task.publish,task.deadline,people.get(task.ownerId)?.name||task.owner,task.detail,task.status,...Object.values(task.daily||{})]);
 }
 
 
@@ -331,36 +336,18 @@ function pageProduction(){
  const project=ttCurrentProject();
  if(!project)return `<div class="empty">暂无总TIMELINE项目。 <button class="btn" data-action="tt-new-project">＋ 新建项目</button></div>`;
  const tasks=project.tasks||[];
- const filtered=tasks.filter(ttTaskMatches);
+ const filtered=tasks.filter(t=>ttTaskMatches(t));
  const active=tasks.filter(t=>t.status==="进行中").length;
  const done=tasks.filter(t=>t.status==="已完成").length;
- const propagationRows=project.propagation?.rows||[];
- const tabTasks=productionUI.tab==="tasks";
  const categoryNames=ttBusinessCategories(project);
- const taskTab=`<button class="production-tab ${tabTasks?"active":""}" data-action="tt-tab" data-tab="tasks">${ttIcon("list")}任务排期 <span class="tab-count">${tasks.length}</span></button>`;
- const propTab=`<button class="production-tab ${!tabTasks?"active":""}" data-action="tt-tab" data-tab="propagation">${ttIcon("calendar")}传播规划 <span class="tab-count">${propagationRows.length}</span></button>`;
- const range=propagationRange(project);
- const controls=tabTasks?`
+ const controls=`
   <div class="production-tools tt-task-tools">
    <div class="production-search-wrap">${ttIcon("search")}<input aria-label="搜索任务排期" id="totalTimelineSearch" type="search" placeholder="搜索类别、内容、负责人或时间" value="${esc(productionUI.search)}"></div>
-   <div class="tt-filter-wrap"><select id="totalTimelineCategoryFilter" aria-label="类别筛选"><option value="all">全部类别</option>${categoryNames.map(c=>`<option value="${esc(c)}" ${productionUI.category===c?"selected":""}>${esc(c)}</option>`).join("")}</select>${ttIcon("down")}</div>
+   <div class="tt-filter-wrap"><select id="totalTimelineCategoryFilter" aria-label="类别筛选"><option value="all">全部类别</option>${categoryNames.map(c=>`<option value="${esc(c)}" ${productionUI.category===c?"selected":""}>${esc(categoryLabelOf(c))}</option>`).join("")}</select>${ttIcon("down")}</div>
    <span class="production-result-count" aria-live="polite">${filtered.length===tasks.length?"共 "+tasks.length+" 项":"匹配 "+filtered.length+" / "+tasks.length+" 项"}</span>
    <div class="tt-task-actions">
     <button class="btn-line" data-action="tt-categories">${ttIcon("layers")}管理类别</button>
     <button class="btn tt-add-btn" data-action="tt-add-task">${ttIcon("plus")}新增事项</button>
-   </div>
-  </div>`:`
-  <div class="production-tools tt-propagation-toolbar">
-   <div class="tt-propagation-heading">
-    <h2>传播规划</h2>
-    <span class="production-result-count">${diff(range.start,range.end)+1} 天 · ${propagationRows.length} 个渠道</span>
-   </div>
-   <div class="tt-propagation-range">
-    <label>开始日期<input id="ttRangeStart" type="date" min="${earliestPropagationDate}" max="${latestPropagationDate}" value="${esc(range.start)}"></label>
-    <label>结束日期<input id="ttRangeEnd" type="date" min="${earliestPropagationDate}" max="${latestPropagationDate}" value="${esc(range.end)}"></label>
-    <button type="button" class="btn tt-range-apply" data-action="tt-apply-range" title="保存为当前项目的默认显示范围">应用范围</button>
-    <button type="button" class="btn-line tt-range-reset" data-action="tt-reset-range" title="临时查看全部日期，不修改已保存范围">显示全部</button>
-    <button class="btn-line tt-channel-manage" data-action="tt-categories">${ttIcon("layers")}管理传播类别</button>
    </div>
   </div>`;
  const stats=`
@@ -369,11 +356,10 @@ function pageProduction(){
    <div class="production-stat"><span>进行中</span><strong>${active}</strong><small>按事项状态统计</small></div>
    <div class="production-stat"><span>已完成</span><strong>${done}</strong><small>按事项状态统计</small></div>
   </div>`;
- const taskContent=tabTasks?renderTotalTimelineTaskTable(project,filtered):"";
- const propContent=tabTasks?"":renderTotalTimelinePropagation(project);
+ const taskContent=renderTotalTimelineTaskTable(project,filtered);
  return `<div class="production-page total-timeline-page">
   <div class="production-page-head">
-   <div><div class="eyebrow">TOTAL TIMELINE WORKSPACE</div><h1>总TIMELINE</h1><p>独立项目库 · 业务分类排期 · Excel 式传播规划</p></div>
+   <div><div class="eyebrow">TOTAL TIMELINE WORKSPACE</div><h1>总TIMELINE</h1><p>独立项目库 · 业务分类排期 · ${byWeek(project)?"By Week 每周计划":"By Day 每日计划"}</p></div>
    <div class="tt-project-tools">
     <button class="btn tt-project-new" data-action="tt-new-project">＋ 新建项目</button>
    </div>
@@ -381,10 +367,10 @@ function pageProduction(){
   ${stats}
   <section class="panel production-panel">
    <div class="production-panel-top">
-    <div class="production-tabs" role="tablist" aria-label="总TIMELINE视图">${taskTab}${propTab}</div>
+    <div class="production-tabs"><strong class="production-tab active" style="cursor:default">${ttIcon("list")}任务排期 <span class="tab-count">${tasks.length}</span></strong></div>
     ${controls}
    </div>
-   <div class="production-sheet-wrap ${tabTasks?"timeline-sheet-wrap":"propagation-sheet-wrap"}">${tabTasks?taskContent:propContent}</div>
+   <div class="production-sheet-wrap timeline-sheet-wrap">${taskContent}</div>
    <div class="production-footnote"><span>Excel 式表格视图</span><span>总TIMELINE项目与项目日历项目库独立</span></div>
   </section>
  </div>`;
@@ -395,13 +381,47 @@ function pageProduction(){
 
 
 
-function renderTotalTimelineTaskTable(project,rows){
+function byWeek(project){
+ const [year,month,day]=project.startDate.split("-").map(Number);
+ const limit=new Date(year,month+1,1,12);
+ limit.setDate(Math.min(day,new Date(year,month+2,0).getDate()));
+ return project.endDate>iso(limit);
+}
+function renderTotalTimelineTaskTable(project,rows,includeDaily=true){
+ const plans=new Map(project.tasks.map(t=>{
+  const entries={...t.daily};
+  if(!t.daily){
+   for(const line of (t.detail||"").split(/\r?\n/)){
+    const m=line.match(/^\s*(预计)?\s*(\d{4}-\d{2}-\d{2})\s+(.+)/);
+    if(m)entries[m[2]]=[entries[m[2]],(m[1]||"")+m[3]].filter(Boolean).join("、");
+   }
+  }
+  if(t.deadline)entries[t.deadline]||="制作截止";
+  if(t.publish)entries[t.publish]||="上线";
+  return [t,entries];
+ }));
+ const occupied=new Set([...plans.values()].flatMap(Object.keys));
+ const weekly=byWeek(project);
+ const days=[];
+ const length=includeDaily?diff(project.startDate,project.endDate)+1:0;
+ for(let i=0;i<length;){
+  const day=addDays(project.startDate,i);
+  const count=weekly?Math.min(7-new Date(day+"T12:00:00").getDay(),length-i):1;
+  const dates=Array.from({length:count},(_,j)=>addDays(day,j));
+  const end=dates.at(-1);
+  const empty=!dates.some(d=>occupied.has(d));
+  if(empty&&days.at(-1)?.empty)days.at(-1).end=end;
+  else days.push({day,end,empty,dates:empty?[]:dates});
+  i+=count;
+ }
+ const label=day=>day.slice(5).replace("-",".");
+ const headers=days.map(({day,end})=>`<th class="tt-day" title="${esc(day)} – ${esc(end)}">${label(day)}${day===end?"":"–"+label(end)}</th>`).join("");
  if(!rows.length)return `<div class="tt-empty-state"><div class="tt-empty-icon">▤</div><strong>没有符合筛选条件的事项</strong><p>试试调整搜索词或类别筛选。</p></div>`;
  const categories=ttBusinessCategories(project);
  const ordered=rows.slice().sort((a,b)=>{
   const ci=categories.indexOf(a.category)-categories.indexOf(b.category);
   if(ci!==0)return ci;
-  const contents=ttBusinessContents(a.category);
+  const contents=ttBusinessContents(a.category,project);
   return contents.indexOf(a.subcategory)-contents.indexOf(b.subcategory);
  });
  const ownerMarkup=value=>{
@@ -417,17 +437,23 @@ function renderTotalTimelineTaskTable(project,rows){
   let span=1;
   if(first){for(let j=i+1;j<ordered.length&&ordered[j].category===t.category;j++)span++;}
   body+="<tr>";
-  if(first)body+=`<td class="tt-cat-cell tt-editable-cell ${ttCategoryClass(t.categoryTemplate||t.category)}" data-tt-label="business" data-tt-label-id="${esc(t.id)}" title="双击编辑业务类别" rowspan="${span}"><span>${esc(t.category)}</span></td>`;
+  if(first)body+=`<td class="tt-cat-cell tt-editable-cell ${ttCategoryClass(t.categoryTemplate||t.category)}" data-tt-label="business" data-tt-label-id="${esc(t.id)}" title="双击编辑业务类别" rowspan="${span}"><span>${esc(categoryLabelOf(t.category))}</span></td>`;
   const nodes=ttNodeText(t);
   body+=`<td class="tt-subcat-cell tt-editable-cell" ${editAttrs(t,"subcategory")}><strong>${esc(t.subcategory||"待选择")}</strong>${t.batch?`<span class="tt-batch-name" title="双击编辑名称">${esc(t.batch)}</span>`:""}</td>`;
   body+=`<td class="tt-date-cell tt-editable-cell" ${editAttrs(t,"publish")}>${t.publish?`<span class="tt-date-value">${esc(t.publish).replace(/\r?\n/g,"<br>")}</span>`:`<span class="tt-muted-dash">—</span>`}</td>`;
   body+=`<td class="tt-deadline-cell tt-editable-cell" ${editAttrs(t,"deadline")}>${t.deadline?`<span class="tt-deadline-value">${esc(t.deadline).replace(/\r?\n/g,"<br>")}</span>`:`<span class="tt-muted-dash">—</span>`}</td>`;
   body+=`<td class="tt-owner-cell tt-editable-cell" ${editAttrs(t,"owner")}>${ownerMarkup(people.get(t.ownerId)?.name||t.owner)}</td>`;
   body+=`<td class="tt-detail-cell tt-editable-cell" ${editAttrs(t,"detail")}>${nodes?`<div class="detail-lines">${esc(nodes).replace(/\r?\n/g,"<br>")}</div>`:`<span class="tt-muted-dash">—</span>`}</td>`;
-  body+=`<td class="tt-status-cell tt-editable-cell" ${editAttrs(t,"status")}><span class="tt-status tt-status-${taskStatusStyle[t.status]||"pending"}">${esc(t.status||"待更新")}</span></td></tr>`;
+  body+=`<td class="tt-status-cell tt-editable-cell" ${editAttrs(t,"status")}><span class="tt-status tt-status-${taskStatusStyle[t.status]||"pending"}">${esc(t.status||"待更新")}</span></td>`;
+  for(const {dates} of days){
+   const entries=plans.get(t);
+   const action=dates.filter(d=>entries[d]).map(d=>esc((weekly?label(d)+" ":"")+entries[d])).join("<br>");
+   body+=`<td class="tt-day${action?" scheduled":""}">${action}</td>`;
+  }
+  body+="</tr>";
  });
- return `<div class="production-table-scroll tt-task-scroll"><table class="production-table tt-task-table"><thead><tr>
-  <th class="tt-cat-head">业务类别</th><th class="tt-subcat-head">交付内容</th><th class="tt-publish-head">上线时间</th><th class="tt-deadline-head">制作 Deadline</th><th class="tt-owner-head">负责人</th><th class="tt-detail-head">细化时间 / 节点</th><th class="tt-status-head">状态</th>
+ return `<div class="production-table-scroll tt-task-scroll"><table class="production-table tt-task-table${weekly&&days.length?" tt-weekly":""}" style="min-width:${1220+days.length*(weekly?210:108)}px"><thead><tr>
+  <th class="tt-cat-head">业务类别</th><th class="tt-subcat-head">交付内容</th><th class="tt-publish-head">上线时间</th><th class="tt-deadline-head">制作 Deadline</th><th class="tt-owner-head">负责人</th><th class="tt-detail-head">细化时间 / 节点</th><th class="tt-status-head">状态</th>${headers}
  </tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
@@ -439,7 +465,7 @@ function ttPropagationCategoryClass(name){
  };
  return map[name]||"cat-default";
 }
-function renderTotalTimelinePropagation(project,range=propagationRange(project)){
+function renderTotalTimelinePropagation(project,range=propagationRange(project),channels){
  const data=project.propagation||{dates:[],strategy:[],rows:[]};
  const totalDateCols=data.dates.length;
  const startDate=propagationStart(project);
@@ -450,7 +476,7 @@ function renderTotalTimelinePropagation(project,range=propagationRange(project))
   return data.dates[offset]??propagationDateLabel(startDate,offset);
  });
  const clippedSpan=(start,end)=>Math.max(0,Math.min(end,visibleEnd)-Math.max(start,visibleStart));
- const rows=data.rows||[];
+ const rows=channels?channels.map(c=>c.row):data.rows||[];
  const leftCols=`<colgroup><col class="pm-cat-col"><col class="pm-channel-col">${dateLabels.map(()=>'<col class="pm-date-col">').join("")}</colgroup>`;
  const phases=data.strategy||[];
  const heading=(key,tag,css,attributes="")=>`<${tag} class="${css}" data-tt-heading="${key}" title="双击编辑" ${attributes}>${esc(data.headings?.[key]??propagationHeadings[key])}</${tag}>`;
@@ -481,10 +507,11 @@ function renderTotalTimelinePropagation(project,range=propagationRange(project))
   return cells;
  }
  let body="";
- rows.forEach((r,rowIndex)=>{
-  const isCatStart=rowIndex===0||rows[rowIndex-1].category!==r.category;
+ rows.forEach((r,i)=>{
+  const rowIndex=channels?channels[i].index:i;
+  const isCatStart=i===0||rows[i-1].category!==r.category;
   let catSpan=1;
-  if(isCatStart){for(let j=rowIndex+1;j<rows.length&&rows[j].category===r.category;j++)catSpan++;}
+  if(isCatStart){for(let j=i+1;j<rows.length&&rows[j].category===r.category;j++)catSpan++;}
   body+="<tr>";
   if(isCatStart)body+=`<td class="pm-category ${ttPropagationCategoryClass(r.categoryTemplate||r.category)}" data-tt-label="propagation-category" data-tt-label-id="${rowIndex}" title="双击编辑传播类别" rowspan="${catSpan}"><span>${esc(r.category)}</span></td>`;
   body+=`<td class="pm-channel" data-tt-label="channel" data-tt-label-id="${rowIndex}" title="双击编辑渠道 / 触点"><span class="pm-channel-mark"></span><strong>${esc(r.channel)}</strong></td>`;
@@ -542,11 +569,18 @@ function ttModalMarkup(){
  if(modal.type==="task"){
   const p=ttCurrentProject();
   const task=modal.id?(p?.tasks||[]).find(t=>t.id===modal.id):null;
-  const cat=task?.category||(productionUI.category==="all"?ttBusinessCategories(p)[0]:productionUI.category);
+  const choices=ttBusinessCategories(p);
+  if(!task){
+   for(const standard of categoryOrder){
+    if(!choices.some(c=>categoryLabelOf(c)===standard))choices.push(standard);
+   }
+   choices.sort((a,b)=>categoryRank(a)-categoryRank(b));
+  }
+  const cat=task?.category||(productionUI.category==="all"?choices[0]:productionUI.category);
   return `<div class="dialog-back tt-dialog-back" data-action="tt-close-modal"><section class="dialog tt-dialog" data-action="stop">
    <div class="panel-head"><div><div class="eyebrow">TASK DETAIL · ${esc(p?.name||"")}</div><h2>${task?"编辑排期条目":"新增排期条目"}</h2></div><button class="btn-line" data-action="tt-close-modal">关闭 ×</button></div>
    <div class="grid-2">
-    <label class="field">类别<select id="ttTaskCategory">${ttBusinessCategories(p).map(c=>`<option value="${esc(c)}" ${cat===c?"selected":""}>${esc(c)}</option>`).join("")}</select></label>
+    <label class="field">类别<select id="ttTaskCategory">${choices.map(c=>`<option value="${esc(c)}" ${cat===c?"selected":""}>${esc(categoryLabelOf(c))}</option>`).join("")}</select></label>
     <label class="field">上线时间<input type="text" id="ttTaskPublish" value="${esc(task?.publish||"")}" placeholder="例如：2026-12-20"></label>
     <label class="field">负责人<select id="ttTaskOwner">${people.ownerOptions(task)}</select></label>
     <label class="field">状态<select id="ttTaskStatus">${taskStatuses.map(v=>`<option value="${v}" ${(task?.status||"待更新")===v?"selected":""}>${v}</option>`).join("")}</select></label>
@@ -936,7 +970,6 @@ function ttInlineEditorFocusout(e){
 }
 function action(a,el){
  if(["tt-categories","tt-new-category","tt-add-content","tt-remove-content","tt-rename-category","tt-remove-category","tt-save-category"].includes(a))return ttCategoryAction(a,el);
- if(a==="tt-add-task"&&!ttBusinessCategories().length){ttOpenModal({type:"categories"});toast("请先新增业务类别");return;}
  if(a==="tt-save-strategy"||a==="tt-delete-strategy"){ttSaveStrategy(a==="tt-delete-strategy");return;}
  if(a==="tt-apply-range"||a==="tt-reset-range"){
   const project=ttCurrentProject();
@@ -959,7 +992,7 @@ function action(a,el){
   render();
   return;
  }
- if(a==="tt-tab"){productionUI.tab=el.dataset.tab||"tasks";productionUI.search="";productionUI.category="all";render();return;}
+
  if(a==="tt-new-project"){ttOpenModal({type:"project",mode:"new"});return;}
  if(a==="tt-edit-project"){ttOpenModal({type:"project",mode:"edit"});return;}
  if(a==="tt-close-modal"){ttCloseModal();return;}
@@ -1000,9 +1033,10 @@ function action(a,el){
    if(task.category!==category)task.categoryTemplate=category;
    Object.assign(task,fields);
   }else{
-   const contents=ttBusinessContents(category);
+   const contents=ttNewTaskContents(category);
    if(!contents.length){toast("请先在管理类别中添加交付内容");return;}
    const group=p.tasks.filter(t=>t.category===category);
+   if(p.businessCategories&&!p.businessCategories.includes(category))p.businessCategories.push(category);
    const stamp=Date.now();
    contents.forEach((subcategory,index)=>{
     const blank=group.find(t=>t.subcategory===subcategory&&!t.batch&&!t.publish&&!t.deadline&&!t.owner&&!t.ownerId&&
@@ -1048,6 +1082,10 @@ function input(e){
   return;
  }
  if(e.target.id!=="totalTimelineSearch")return;
+ if(e.isComposing){
+  e.target.oncompositionend=()=>{e.target.oncompositionend=null;input({target:e.target})};
+  return;
+ }
  // Search inputs support text selection, so keep the caret through the render.
  const pos=e.target.selectionStart;
  productionUI.search=e.target.value;
@@ -1078,35 +1116,46 @@ function dblclick(e){
 function exportDetails(){
  const project=ttCurrentProject();
  if(!project)return null;
- const tabLabel=productionUI.tab==="tasks"?"任务排期":"传播规划";
+ const tabLabel="任务排期";
  const filename=project.name.replace(/[<>:"/\\|?*]/g,"_")+"_总TIMELINE_"+tabLabel;
  return {project,tabLabel,filename};
 }
-function printTables(){
+function exportOptions(){
+ const project=ttCurrentProject();
+ if(!project)return [];
+ const counts=new Map();
+ for(const t of project.tasks){
+  if(ttTaskMatches(t,"all"))counts.set(t.category,(counts.get(t.category)||0)+1);
+ }
+ return ttBusinessCategories(project).filter(id=>counts.has(id)).map(id=>({
+  id,label:categoryLabelOf(id),count:counts.get(id),
+  checked:productionUI.category==="all"||productionUI.category===id
+ }));
+}
+function printTables(categories,includeDaily=false){
  const details=exportDetails();
  if(!details)return [];
  const {project,tabLabel}=details;
- if(productionUI.tab==="tasks"){
-  return [{title:project.name+" · "+tabLabel,html:renderTotalTimelineTaskTable(project,project.tasks.filter(ttTaskMatches))}];
- }
- const {start,end}=propagationRange(project);
- const pages=[];
- for(let first=start;first<=end;first=addDays(first,7)){
-  const next=addDays(first,6);
-  const last=next<end?next:end;
-  pages.push({
-   title:project.name+" · "+tabLabel+"  "+first+" – "+last,
-   html:renderTotalTimelinePropagation(project,{start:first,end:last}),
-  });
- }
- return pages;
+ const tasks=project.tasks.filter(t=>categories?categories.includes(t.category)&&ttTaskMatches(t,"all"):ttTaskMatches(t));
+ if(!tasks.length)return [];
+ return [{title:project.name+" · "+tabLabel,html:renderTotalTimelineTaskTable({...project,tasks},tasks,includeDaily)}];
 }
-return {page:pageProduction,modal:ttModalMarkup,action,change,input,dblclick,
+function historySheet(project){
+ const sheet=document.createElement("template");
+ sheet.innerHTML=renderTotalTimelineTaskTable(project,project.tasks);
+ for(const cell of sheet.content.querySelectorAll("td,th,[data-tt-heading],.tt-batch-name")){
+  if(cell.dataset.ttEditId)cell.dataset.historyTask=cell.dataset.ttEditId;
+  for(const attr of cell.getAttributeNames())if(attr.startsWith("data-tt-")||attr==="title")cell.removeAttribute(attr);
+  cell.classList.remove("tt-editable-cell","tt-strategy-editable","tt-prop-editable");
+ }
+ return sheet.innerHTML;
+}
+return {historySheet,page:pageProduction,modal:ttModalMarkup,action,change,input,dblclick,
  keydown:ttInlineEditorKeydown,focusout:ttInlineEditorFocusout,
  getProjects:()=>totalTimelineProjects,load:(projects,selection)=>{
   totalTimelineProjects=projects||[];
   try{productionUI.projectId=selection||localStorage.getItem("total-timeline-selected")||"";}catch{}
   if(selection)saveSelection();
  },
- current:ttCurrentProject,unassignPerson,exportDetails,printTables};
+ current:ttCurrentProject,unassignPerson,exportDetails,exportOptions,printTables};
 }

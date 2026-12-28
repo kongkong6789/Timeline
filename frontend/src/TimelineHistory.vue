@@ -3,7 +3,7 @@ import AttachmentPreview from './AttachmentPreview.vue'
 const selectedFile=ref(null)
 import {computed, ref, watch, onMounted} from 'vue'
 import {historyRequest} from './workspace.js'
-const props = defineProps({calendar:Function,projects:Array, selected:String, total:Boolean})
+const props = defineProps({sheet:Function,calendar:Function,projects:Array, selected:String, total:Boolean})
 defineEmits(['close'])
 const kind = props.total ? 'total_timeline' : 'projects'
 const key = ref(props.projects.some(p=>p.id===props.selected) ? props.selected : props.projects[0]?.id)
@@ -12,6 +12,17 @@ const busy=ref(false), error=ref(''), restoring=ref(false)
 const time = v => new Date(v.created).toLocaleString('zh-CN',{hour12:false})
 const owners = t => (t.ownerIds||[]).map(id=>names.value[id]||'已移除成员').join('、') || names.value[t.ownerId] || t.owner || '—'
 onMounted(()=>dialog.value.showModal())
+const sheetHtml=computed(()=>props.total && preview.value ? props.sheet(preview.value) : '')
+function inspectSheet(event){
+ const cell=event.target.closest('td,th')
+ if(!cell)return
+ const task=preview.value.tasks.find(t=>t.id===cell.dataset.historyTask)
+ const text=cell.innerText.trim()
+ if(!task&&(!text||text==='·'))return
+ heading.value=task ? task.batch||task.subcategory : '排期详情'
+ items.value=[task||{detail:text}]
+ details.value.showModal()
+}
 const calendarHtml=computed(()=>preview.value && !props.total ? props.calendar(preview.value) : '')
 const details=ref(), items=ref([]), heading=ref('')
 function inspect(event){
@@ -59,8 +70,8 @@ async function restore(){
  <header><h2>历史版本</h2><select v-model="key" aria-label="选择项目" :disabled="restoring"><option v-for="p in projects" :key="p.id" :value="p.id">{{p.name}}</option></select>
  <button class="btn-line" aria-label="关闭" :disabled="restoring" @click="$emit('close')">✕</button></header>
  <div class="layout">
-  <aside><button v-for="(v,i) in versions" :key="v.id" :aria-pressed="active?.id===v.id" :disabled="restoring" @click="load(v)">
-    <b>{{ i===0?'当前版本':'历史版本' }} · V{{v.revision}}</b><small>{{time(v)}}</small>
+  <aside><button v-for="v in versions" :key="v.id" :aria-pressed="active?.id===v.id" :disabled="restoring" @click="load(v)">
+    <b>{{ v.id===versions[0]?.id?'当前版本':'历史版本' }} · V{{v.revision}}</b><small>{{time(v)}}</small>
   </button></aside>
   <section :key="active?.id">
    <p v-if="error" role="alert">{{error}}</p>
@@ -71,18 +82,10 @@ async function restore(){
     <div v-if="!total" class="history-grid" @click.stop="inspect">
      <div class="calendar-grid calendar-reference-grid single-project-calendar" v-html="calendarHtml"></div>
     </div>
-    <template v-else>
-    <h4>任务排期 · {{preview.tasks.length}}</h4>
-    <table><thead><tr><th>节点</th><th>{{total?'上线 / 截止':'计划日期'}}</th><th>负责人</th><th>{{total?'细化节点':'交付物'}}</th></tr></thead>
-    <tbody><tr v-for="t in preview.tasks" :key="t.id"><td>{{t.name||[t.category,t.subcategory].join(' · ')}}<small>{{t.status}}</small></td>
-    <td>{{t.start||t.publish||'—'}}<br>{{t.end||t.deadline||'—'}}</td><td>{{owners(t)}}</td>
-    <td>{{total?t.detail:t.deliverables?.join('、')}}<small v-for="f in t.deliveryAttachments" :key="f.id">{{f.name}}</small></td></tr></tbody></table>
-    <template v-if="preview.propagation">
-     <h4>传播规划</h4><p>{{preview.propagation.strategy.map(s=>s.text).join(' · ')}}</p>
-     <table class="plan"><thead><tr><th>渠道</th><th v-for="d in preview.propagation.dates">{{d}}</th></tr></thead>
-     <tbody><tr v-for="r in preview.propagation.rows"><td>{{r.channel}}</td><td v-for="c in r.cells" :colspan="c.span">{{c.text}}</td></tr></tbody></table>
-    </template>
-    </template>
+    <div v-else class="snapshot">
+     <h4>任务排期 · {{preview.tasks.length}}</h4>
+     <div class="total-timeline-page" @click.stop="inspectSheet" @dblclick.stop v-html="sheetHtml"></div>
+    </div>
    </template>
    <p v-else-if="!error">暂无版本</p>
   </section>
@@ -95,6 +98,15 @@ async function restore(){
    <section>
     <p v-if="!items.length">当天没有排期节点</p>
     <article v-for="item in items" :key="item.id">
+     <template v-if="total">
+      <template v-if="item.category">
+       <p>{{item.category}} · {{item.subcategory}} · {{item.status}}</p>
+       <p>上线时间　{{item.publish||'—'}}　制作截止　{{item.deadline||'—'}}</p>
+       <p>负责人　{{owners(item)}}</p>
+      </template>
+      <div style="white-space:pre-wrap">{{item.detail||'—'}}</div>
+     </template>
+     <template v-else>
      <h3>{{item.name}}</h3>
      <p>{{item.start}} — {{item.end}} · {{item.duration}} 天</p>
      <p>负责人　{{owners(item)}}</p>
@@ -109,6 +121,7 @@ async function restore(){
       <small v-if="!item.deliveryAttachments?.some(f=>f.item===d)">未上传</small>
      </div>
      <p v-if="!item.deliverables.length">暂无交付物</p>
+     </template>
     </article>
    </section>
  </dialog>
@@ -129,10 +142,14 @@ aside button{background:transparent;color:#415562;text-align:left;padding:12px;b
 aside button:hover{background:white}
 aside button[aria-pressed=true]{background:#ddf3ee;color:#086e66}
 small,p{color:#627787;font-size:12px}small{display:block;margin-top:4px}
-table{width:100%;font-size:13px;border-collapse:collapse}
-th,td{padding:10px;text-align:left;border-bottom:1px solid #e4ebef;white-space:normal;overflow-wrap:anywhere}
-th{background:#f3f7f8}td:nth-child(2){white-space:nowrap}
-.plan td{min-width:90px}
+.snapshot .total-timeline-page{padding:0;display:block;min-width:0}
+.snapshot :deep(.production-table-scroll){overflow:auto;max-height:calc(72vh - 165px);min-height:160px}
+.snapshot :deep([data-history-task]),.snapshot :deep(.has-content),.snapshot :deep(.pm-strategy-phase){cursor:pointer}
+.snapshot :deep(.detail-lines){white-space:normal;overflow-wrap:anywhere}
+@media(max-width:680px){
+ .snapshot :deep(.production-table :is(td,th)){position:static}
+ .snapshot :deep(.production-table-scroll){max-height:45vh}
+}
 [role=alert]{color:#be3728}
 @media(max-width:680px){.layout{grid-template-columns:100%;grid-template-rows:auto 1fr}aside{display:flex}aside button{min-width:155px}section{padding:10px}table{min-width:500px}}
 dialog.history-detail{width:min(490px,92vw);overflow-wrap:anywhere}

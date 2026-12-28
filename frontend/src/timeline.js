@@ -1,3 +1,8 @@
+import { downloadDeliveryXlsx } from "./task-delivery-xlsx.js"
+import { downloadTotalTimelinePdf } from "./total-timeline-pdf.js"
+import { downloadCalendarPdf } from "./calendar-pdf.js"
+import { downloadTotalTimeline } from "./total-timeline-xlsx.js"
+import { buildCalendarWorkbook } from "./calendar-xlsx.js"
 import { beginCalendarDrag } from './calendar-drag.js'
 import { projectTaskStatus, savedTaskStatus, applyTaskStatus, taskStatusDate } from './task-status.js'
 import { iso, date, addDays, diff, isWorkday, isHoliday } from './schedule-dates.js'
@@ -293,9 +298,9 @@ function render(){
  const choices=state.projects.filter(matchesFilter);
  view.projectFilter=currentFilter().id;
  view.projectFilters=scopes;
- view.scopeOptions=[{id:"all",name:choices.length?"全部项目":"暂无匹配项目"},...choices.map(({id,name})=>({id,name}))];
+ view.scopeOptions=[{id:"all",name:choices.length?"全部项目":"暂无匹配项目"},...choices.map(({id,name,client,brand})=>({id,name,client,brand}))];
  view.productionProjectId=state.page==="production"?total.current()?.id||"":"";
- view.productionProjects=view.productionProjectId?total.getProjects().map(({id,name})=>({id,name})):[];
+ view.productionProjects=view.productionProjectId?total.getProjects().map(({id,name,brand})=>({id,name,brand})):[];
  const pages={people:people.page,production:total.page,calendar:pageCalendar,projects:pageProjects};
  view.deliveryProjects=state.page==="tasks"?deliveryProjects():[];
  view.content=["tasks","permissions"].includes(state.page)?"":clean((pages[state.page]||pageCalendar)());
@@ -1379,7 +1384,6 @@ async function exportDeliveryXlsx(rows){
  if(!rows.length){toast("没有可导出的任务");return;}
  const filename=timelineFilename();
  try{
-  const {downloadDeliveryXlsx}=await import("./task-delivery-xlsx.js");
   await downloadDeliveryXlsx(rows,filename);
   toast("任务与交付物已导出");
  }catch(error){
@@ -1402,7 +1406,6 @@ async function exportDeliveryPdf(){
  const filename=timelineFilename();
  toast("正在生成 PDF…");
  try{
-  const {downloadTotalTimelinePdf}=await import("./total-timeline-pdf.js");
   await downloadTotalTimelinePdf([{title,html:wrap.outerHTML}],filename,"delivery-page");
   toast("任务与交付物 PDF 已下载");
  }catch(error){
@@ -1410,15 +1413,14 @@ async function exportDeliveryPdf(){
   toast("PDF 下载失败，请重试");
  }
 }
-async function exportPdf(){
+async function exportPdf(categories){
  if(state.page==="tasks"){await exportDeliveryPdf();return;}
  if(state.page==="production"){
   const details=total.exportDetails();
-  const tables=total.printTables().map(table=>({...table,html:clean(table.html)}));
+  const tables=total.printTables(categories).map(table=>({...table,html:clean(table.html)}));
   if(!details||!tables.length){toast("没有可导出的总TIMELINE内容");return;}
   toast("正在生成 PDF…");
   try{
-   const {downloadTotalTimelinePdf}=await import("./total-timeline-pdf.js");
    await downloadTotalTimelinePdf(tables,details.filename);
    toast("总TIMELINE PDF 已下载");
   }catch(error){console.error(error);toast("PDF 下载失败，请重试");}
@@ -1429,7 +1431,6 @@ async function exportPdf(){
  const markup=clean(pageCalendar(project));
  toast("正在生成 PDF…");
  try{
-  const {downloadCalendarPdf}=await import("./calendar-pdf.js");
   await downloadCalendarPdf(markup,filename);
   toast("TIMELINE PDF 已下载");
  }catch(error){
@@ -1437,15 +1438,22 @@ async function exportPdf(){
   toast("PDF 下载失败，请重试");
  }
 }
-async function exportXlsx(){
+async function exportXlsx(categories){
  if(state.page==="production"){
-  const table=$("#appContent .production-table");
   const details=total.exportDetails();
-  if(!table||!details){toast("没有可导出的总TIMELINE内容");return;}
+  const [sheet]=total.printTables(categories,true);
+  if(!sheet||!details){toast("没有可导出的总TIMELINE内容");return;}
+  // Excel reads rendered dimensions and colours without changing the live filters.
+  const host=document.createElement("div");
+  host.className="production-page total-timeline-page";
+  host.style.cssText="position:fixed;left:-100000px;top:0;width:1280px;pointer-events:none";
+  host.inert=true;
   try{
-   const {downloadTotalTimeline}=await import("./total-timeline-xlsx.js");
-   if(await downloadTotalTimeline(table,details.filename))toast("总TIMELINE 已导出");
+   host.innerHTML=clean(sheet.html);
+   document.body.append(host);
+   if(await downloadTotalTimeline(host.querySelector("table"),details.filename))toast("总TIMELINE 已导出");
   }catch(error){console.error(error);toast("Excel 导出失败，请重试");}
+  finally{host.remove();}
   return;
  }
  recalcAll();
@@ -1454,7 +1462,6 @@ async function exportXlsx(){
  const filename=timelineFilename()+".xlsx";
  const legend=phaseLegend(visibleProjects());
  try{
-  const {buildCalendarWorkbook}=await import("./calendar-xlsx.js");
   const buffer=await buildCalendarWorkbook(calendar.content,legend);
   if(!buffer){toast("当前日期范围无法导出");return;}
   const blob=new Blob([buffer],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
@@ -1462,8 +1469,10 @@ async function exportXlsx(){
   const link=document.createElement("a");
   link.href=url;
   link.download=filename;
-  link.click();
-  setTimeout(()=>URL.revokeObjectURL(url),0);
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 60000)
   toast("TIMELINE Excel 已导出");
  }catch(error){
   console.error(error);
@@ -1774,5 +1783,5 @@ function keydown(e){
  }
  if(state.page==="people")people.keydown(e);else total.keydown(e);}
 async function reloadWorkspace(){await loadState();render();}
-return {historyCalendar,view,start,reloadWorkspace,setSession,toggleMineOnly,calendarPointerDown,saveOwners,permissionModules,permissionActions,defaultPermissions:makeDefaultPermissions(),savePermissions,saveProjectSettings,removeSettingsProject,openProjectTimeline,click,change,input,submit,dblclick,keydown,focusout:total.focusout,exportDeliveryXlsx,exportXlsx,exportPdf,print:printTimeline};
+return {historyTotal:total,historyCalendar,view,start,reloadWorkspace,setSession,toggleMineOnly,calendarPointerDown,saveOwners,permissionModules,permissionActions,defaultPermissions:makeDefaultPermissions(),savePermissions,saveProjectSettings,removeSettingsProject,openProjectTimeline,click,change,input,submit,dblclick,keydown,focusout:total.focusout,exportDeliveryXlsx,exportXlsx,exportPdf,print:printTimeline};
 }

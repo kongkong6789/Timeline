@@ -241,8 +241,8 @@
  font-size:11px;font-weight:800;letter-spacing:.2px;white-space:nowrap;
 }
 .total-timeline-page .tt-task-table tbody tr{height:62px;transition:background .18s ease}
-.total-timeline-page .tt-task-table tbody tr:nth-child(even) td:not(.tt-cat-cell){background:#fbfcfd}
-.total-timeline-page .tt-task-table tbody tr:hover td:not(.tt-cat-cell){background:#f4faf9}
+.total-timeline-page .tt-task-table tbody tr:nth-child(even) td:not(.tt-cat-cell):not(.tt-day){background:#fbfcfd}
+.total-timeline-page .tt-task-table tbody tr:hover td:not(.tt-cat-cell):not(.tt-day){background:#f4faf9}
 .total-timeline-page .tt-task-table .tt-cat-head,
 .total-timeline-page .tt-task-table .tt-cat-cell{
  width:145px;min-width:145px;max-width:145px;position:sticky;left:0;z-index:5;text-align:center;
@@ -720,3 +720,10 @@ select.tt-inline-editor{cursor:pointer}
 .tt-channel-manage{display:inline-flex;gap:6px;align-items:center;justify-content:center;white-space:nowrap}
 .tt-channel-manage svg{color:#087f76}
 .tt-category-dialog .tt-channel-input{flex:1;min-width:0;resize:vertical;field-sizing:content;min-height:34px;max-height:120px;padding:7px 12px;border:0;background:transparent;font:inherit;line-height:1.5;outline:none;box-shadow:none}
+
+.total-timeline-page .tt-task-table .tt-day{width:108px;min-width:108px;text-align:center;white-space:normal;overflow-wrap:anywhere;border-left:1px solid #e6edef;line-height:1.55}
+.total-timeline-page .tt-task-table tbody tr td.tt-day{background:transparent}
+.total-timeline-page .tt-task-table td.tt-day.scheduled{color:#10675e;font-weight:600}
+
+.total-timeline-page .tt-task-table.tt-weekly .tt-day{width:210px;min-width:210px}
+.total-timeline-page .tt-task-table.tt-weekly td.scheduled{text-align:left;padding:10px 12px;line-height:1.8}

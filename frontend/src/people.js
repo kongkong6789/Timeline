@@ -35,11 +35,12 @@ function departmentTone(department) {
 }
 
 export function titleParts(person) {
-  if (person.titleEnglish !== undefined) return [person.title, person.titleEnglish]
+  if (person.titleEnglish?.trim()) return [person.title, person.titleEnglish]
   const title = person.title.trim()
-  const leadingEnglish = title.match(/^([A-Za-z][\x20-\x7e]*?)\s*(\p{Script=Han}.*)$/u)
-  const trailingEnglish = title.match(/^(.*\p{Script=Han})\s+([A-Za-z][\x20-\x7e]*)$/u)
-  if (leadingEnglish) return [leadingEnglish[2], leadingEnglish[1]]
+  const bilingual = title.replace(/^[（(](.*)[）)]$/, '$1').trim()
+  const leadingEnglish = bilingual.match(/^([A-Za-z][\x20-\x7e]*?)\s*(\p{Script=Han}.*)$/u)
+  const trailingEnglish = bilingual.match(/^(.*\p{Script=Han})\s+([A-Za-z][\x20-\x7e]*)$/u)
+  if (leadingEnglish) return [leadingEnglish[2], leadingEnglish[1].replace(/\s*-$/, '')]
   if (trailingEnglish) return [trailingEnglish[1], trailingEnglish[2]]
   return [title, '']
 }

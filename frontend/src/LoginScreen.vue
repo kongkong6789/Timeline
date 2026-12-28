@@ -54,6 +54,20 @@ async function submit() {
     saving.value = false
   }
 }
+// Illustrative schedule only. Never expose workspace data before sign-in.
+const today = new Date()
+const ticks = Array.from({ length: 14 }, (_, i) => {
+  const day = new Date(today)
+  day.setDate(today.getDate() + i - 6)
+  return day.toLocaleDateString('zh-CN', {month:'2-digit', day:'2-digit'})
+})
+const tracks = [
+  ['创意策划', 1, 4, 'mint'],
+  ['脚本与分镜', 3, 4, 'mint'],
+  ['现场拍摄', 6, 4, 'live'],
+  ['视觉设计', 7, 5, 'blue'],
+  ['剪辑与调色', 10, 4, 'blue'],
+]
 </script>
 
 <template>
@@ -61,19 +75,28 @@ async function submit() {
     <div class="studio-shell">
       <div class="login-brand"><span>TL</span>TIMELINE STUDIO</div>
       <aside class="studio-art" aria-hidden="true">
-        <h2>多项目智能排期工作台</h2>
-        <p>从创意到交付，掌握每一个项目节点。</p>
-        <svg viewBox="0 0 520 330" fill="none">
-          <path v-for="i in 12" :key="i" :d="'M'+(i*48-26)+' 0v310'" stroke="currentColor" stroke-opacity=".1" stroke-dasharray="3 6"/>
-          <path d="M118 64v40q0 12 12 12h50q12 0 12 12v24m90 0v40q0 12 12 12h50q12 0 12 12v24" stroke="#8ad7ca" stroke-width="2"/>
-          <path d="M282 12v290" stroke="#96ffdf" stroke-dasharray="4 4"/>
-          <circle cx="282" cy="12" r="5" fill="#96ffdf"/>
-          <g v-for="(item,i) in ['创意策划','拍摄制作','成片交付']" :key="item" :transform="'translate('+(26+i*144)+' '+(42+i*88)+')'">
-            <rect width="186" height="44" rx="12" :fill="['#c5f7e9','#70e2cb','#ffe1ac'][i]"/>
-            <circle cx="23" cy="22" r="6" stroke="#143c40" stroke-width="2"/>
-            <text x="42" y="27" fill="#12353b" font-size="15" font-weight="600">{{ item }}</text>
-          </g>
-        </svg>
+        <div class="studio-story">
+          <h2>多项目智能排期工作台</h2>
+          <p>从创意到交付，掌握每一个项目节点。</p>
+          <div class="schedule-art">
+            <div class="schedule-caption">
+              <strong>制作时间轴</strong>
+              <span>{{ ticks[0] }} — {{ ticks[13] }}</span>
+            </div>
+            <div class="schedule-grid">
+              <span v-for="(day,i) in ticks" :key="day" class="tick" :class="{today:i===6}">{{day.slice(-2)}}</span>
+              <span class="playhead"></span>
+              <div v-for="([name,start,length,tone],i) in tracks" :key="name" class="track" :class="tone"
+                :style="{gridColumn:start+' / span '+length,gridRow:i+2}">
+                <svg v-if="tone==='mint'" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+                  <circle cx="8" cy="8" r="6.5"/><path d="m5 8 2 2 4-4"/>
+                </svg>
+                <i v-else></i>{{ name }}
+              </div>
+              <span class="delivery">成片交付 <b></b></span>
+            </div>
+          </div>
+        </div>
       </aside>
       <form class="login-card" @submit.prevent="submit">
         <h1>{{ title }}</h1>

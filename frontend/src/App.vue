@@ -8,13 +8,14 @@ import TaskDelivery from "./TaskDelivery.vue"
 import AccessControl from "./AccessControl.vue"
 import HistoryPanel from "./HistoryPanel.vue"
 import { flush } from "./workspace.js"
+import CategoryExport from "./CategoryExport.vue"
 import WorkspaceHeader from "./WorkspaceHeader.vue"
 import LoginScreen from "./LoginScreen.vue"
 import SidebarAccount from "./SidebarAccount.vue"
 import { authStatus, changePassword, logout } from "./auth.js"
 import { useTimeline } from "./timeline.js"
 
-const { historyCalendar, view, start, reloadWorkspace, setSession, toggleMineOnly, calendarPointerDown, saveOwners, click, change, input, submit, dblclick, keydown, focusout, exportDeliveryXlsx, exportXlsx, exportPdf, print,
+const { historyTotal, historyCalendar, view, start, reloadWorkspace, setSession, toggleMineOnly, calendarPointerDown, saveOwners, click, change, input, submit, dblclick, keydown, focusout, exportDeliveryXlsx, exportXlsx, exportPdf, print,
   permissionModules, permissionActions, defaultPermissions, savePermissions, saveProjectSettings, removeSettingsProject } = useTimeline()
 const historyOpen = ref(false)
 const taskDelivery = ref(null)
@@ -54,7 +55,13 @@ const projectPicker = computed(() => {
   }
   return { id: "projectScope", label: "项目范围", value: view.scope, options: view.scopeOptions, filter: view.projectFilter, filters: view.projectFilters }
 })
-function downloadExcel() {
+const categoryExport = ref(null)
+function download(format) {
+  if (view.page === "production") {
+    categoryExport.value = {format, options:historyTotal.exportOptions()}
+    return
+  }
+  if (format === "PDF") return exportPdf()
   if (view.page === "tasks") return exportDeliveryXlsx(taskDelivery.value.exportRows())
   return exportXlsx()
 }
@@ -155,7 +162,7 @@ onMounted(async () => {
  <main class="main">
   <WorkspaceHeader :title="pageTitle" :picker="projectPicker" :show-actions="!!projectPicker || view.page === 'projects'" show-print
    :system-permissions="view.page === 'permissions'" :mine-only="!!view.mineOnly" :show-mine="showMine"
-   @history="historyOpen=true" @excel="downloadExcel" @pdf="exportPdf" @print="print"
+   @history="historyOpen=true" @excel="download('Excel')" @pdf="download('PDF')" @print="print"
    @toggle-mine="toggleMineOnly" />
   <div v-if="view.page === 'tasks'" class="content" id="appContent">
    <TaskDelivery ref="taskDelivery" :projects="view.deliveryProjects" :scope="view.scope" :scope-name="view.scopeName" />
@@ -173,7 +180,8 @@ onMounted(async () => {
 </div>
 <p v-else class="content" role="status">{{ view.sync }}</p>
 <AttachmentPreview v-if="view.previewFile" :file="view.previewFile" @close="view.previewFile=null" />
-<TimelineHistory :calendar="historyCalendar" v-if="historyOpen" :total="view.page==='production'"
+<CategoryExport v-if="categoryExport" v-bind="categoryExport" :save="categoryExport.format==='PDF'?exportPdf:exportXlsx" @close="categoryExport=null" />
+<TimelineHistory :sheet="historyTotal.historySheet" :calendar="historyCalendar" v-if="historyOpen" :total="view.page==='production'"
  :projects="view.page==='production' ? view.productionProjects : view.projects"
  :selected="view.page==='production' ? view.productionProjectId : view.scope" @close="historyOpen=false" />
 <ProjectEditor v-if="view.editingProject" :project="view.editingProject" @close="view.editingProject=null" @save="saveProjectSettings" @remove="removeSettingsProject" />

@@ -137,3 +137,5 @@
   .people-table :is(th,td):last-child{padding-right:14px}
   .people-result{padding:12px 14px}
 }
+
+.people-table :is(.people-job,.people-english){display:block;white-space:normal;overflow-wrap:anywhere}
