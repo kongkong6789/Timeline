@@ -91,7 +91,7 @@ async function restore(){
   </section>
  </div>
  <footer><small>{{versions.length===1?'当前为首个版本，保存修改后可恢复。':'恢复仅影响所选项目，当前版本会保留。'}}</small>
- <button class="btn" :disabled="restoring||!preview||active?.id===versions[0]?.id" @click="restore">{{restoring?'正在恢复…':'恢复此版本'}}</button></footer>
+ <button v-if="projects.find(p=>p.id===key)?.restore" class="btn" :disabled="restoring||!preview||active?.id===versions[0]?.id" @click="restore">{{restoring?'正在恢复…':'恢复此版本'}}</button></footer>
  <AttachmentPreview v-if="selectedFile" :file="selectedFile" @close="selectedFile=null" />
  <dialog ref="details" class="history-detail" aria-label="历史节点详情" @cancel.stop>
    <header><h2>{{heading}} · 只读</h2><button class="btn-line" aria-label="关闭详情" @click="details.close()">✕</button></header>

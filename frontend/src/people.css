@@ -139,3 +139,37 @@
 }
 
 .people-table :is(.people-job,.people-english){display:block;white-space:normal;overflow-wrap:anywhere}
+
+.people-dialog.profile-editor{
+ width:min(680px,100%);max-height:92dvh;display:flex;flex-direction:column;overflow:hidden;
+ --profile-pad:24px;
+}
+.profile-editor .people-modal-head{align-items:center;justify-content:flex-start;padding:17px var(--profile-pad)}
+.profile-editor .people-modal-head h2{font-size:19px;color:#172f40;margin:0}
+.profile-editor .people-icon-button{margin-left:auto;background:#f4f7f8;border-radius:9px}
+.profile-icon{display:grid;place-items:center;background:#e4f6f1;color:#087b71;border-radius:11px;width:38px;height:38px}
+.profile-icon svg{width:20px;height:20px}
+.profile-editor form{display:flex;flex-direction:column;min-height:0}
+.profile-editor .people-modal-body,.profile-editor .people-account-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px}
+.profile-editor .people-modal-body{padding:20px var(--profile-pad);overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.profile-editor :is(h3,.people-account-fields,.profile-wide,.profile-reset){grid-column:1/-1}
+.profile-editor h3{margin:0;display:flex;align-items:center;gap:8px;color:#213b4b;font-size:14px}
+.profile-editor h3:before{content:"";width:3px;height:14px;border-radius:3px;background:#0c9388}
+.profile-editor .people-account-fields{margin-top:4px;padding-top:18px}
+.profile-editor .field{min-width:0;gap:6px;font-size:13px;color:#486071}
+.profile-editor .field :is(input,select){width:100%;min-width:0;height:41px;min-height:41px;padding:0 12px;border:1px solid #dbe4e9;border-radius:9px;background:white;font-size:14px;font-weight:400;color:#203747}
+.profile-editor .field input::placeholder{color:#8697a6}
+.profile-editor .field input:read-only{background:#f4f7f9;color:#687d8c}
+.profile-editor .field :is(input,select):focus{outline:none;border-color:#22958b;box-shadow:0 0 0 3px #087e7712}
+.profile-editor .people-check{align-self:end;height:41px;cursor:pointer}
+.profile-editor .people-check input{appearance:none;position:relative;width:36px;height:21px;border-radius:16px;background:#bdcbd2;cursor:pointer;margin:0}
+.profile-editor .people-check input:checked{background:#087e77}
+.profile-editor .people-check input:before{content:"";position:absolute;width:15px;height:15px;top:3px;left:3px;border-radius:50%;background:white;transition:transform .15s}
+.profile-editor .people-check input:checked:before{transform:translateX(15px)}
+.profile-reset .people-secondary{border:0;background:transparent;color:#087e77;padding:0;min-height:24px;height:auto;font-size:13px}
+.profile-reset output:not(:empty){margin-top:8px;padding:10px;background:#edf8f6;border-radius:8px}
+.profile-editor .people-modal-footer{padding:14px var(--profile-pad)}
+@media(max-width:560px){
+ .people-dialog.profile-editor{--profile-pad:16px}
+ .profile-editor .people-modal-body,.profile-editor .people-account-fields{grid-template-columns:minmax(0,1fr)}
+}

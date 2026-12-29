@@ -56,6 +56,7 @@ export function usePeople({ $, esc, render, renderOverlay, refresh, saveState, f
   const groupOf = person => person.department || '未分组'
   const groups = () => [...new Set(records.map(groupOf))]
   const option = (id, label, active) => `<option value="${esc(id)}" ${active === id ? 'selected' : ''}>${esc(label)}</option>`
+  const roleNames = {admin:'系统管理员',project_manager:'项目负责人',member:'项目成员',viewer:'只读访客'}
   const managesAccounts = () => session()?.role === 'admin'
   const accountOf = personId => accounts.find(account => account.personId === personId)
 
@@ -82,7 +83,7 @@ export function usePeople({ $, esc, render, renderOverlay, refresh, saveState, f
     const filtered = records.filter(person => {
       const account = accountOf(person.id)
       return (!department || groupOf(person) === department) &&
-        [person.name, person.title, person.titleEnglish, groupOf(person), account?.username, account?.role === 'admin' ? '管理员' : account ? '成员' : '']
+        [person.name, person.title, person.titleEnglish, groupOf(person), account?.username, roleNames[account?.role] || '']
           .some(value => value?.toLowerCase().includes(query))
     })
     const departments = groups()
@@ -100,7 +101,7 @@ export function usePeople({ $, esc, render, renderOverlay, refresh, saveState, f
       if (!managesAccounts()) return ''
       const account = accountOf(person.id)
       return `<td>${account ? esc(account.username) : '<span class="people-muted">未开通</span>'}</td>
-        <td>${account ? (account.role === 'admin' ? '管理员' : '成员') : '—'}</td>
+        <td>${account ? roleNames[account.role] : '—'}</td>
         <td>${account ? (account.active ? '可登录' : '已停用') : '—'}</td>`
     }
     const rows = filtered.map(person => {
@@ -151,16 +152,16 @@ export function usePeople({ $, esc, render, renderOverlay, refresh, saveState, f
     const account = person ? accountOf(person.id) : null
     const username = account?.username || (person ? suggestedUsername(person.name) : '')
     return `<div class="people-account-fields">
+      <h3>账号与权限</h3>
       <label class="field">登录账号<input id="peopleUsername" type="text" maxlength="32" ${account ? 'readonly' : ''} placeholder="默认为姓名" value="${esc(username)}" data-default="${esc(account ? '' : username)}"></label>
-      <label class="field">${account ? '新密码（留空则不修改）' : '登录密码'}<input id="peoplePassword" type="password" maxlength="72" autocomplete="new-password" placeholder="${account ? '至少 6 位' : '默认 123456'}" value="${account ? '' : defaultPassword}"></label>
-      <label class="field">角色
+      <label class="field">默认角色
         <select id="peopleRole">
-          <option value="member" ${account?.role !== 'admin' ? 'selected' : ''}>成员</option>
-          <option value="admin" ${account?.role === 'admin' ? 'selected' : ''}>管理员</option>
+          ${Object.entries(roleNames).map(([id,name])=>option(id,name,account?.role || 'member')).join('')}
         </select>
       </label>
-      ${account?.active ? `<div><button class="people-secondary" type="button" data-action="people-reset-code" data-id="${esc(account.id)}">生成密码重置码</button><output style="display:block;overflow-wrap:anywhere;user-select:text"></output></div>` : ''}
+      <label class="field">${account ? '新密码（留空则不修改）' : '登录密码'}<input id="peoplePassword" type="password" maxlength="72" autocomplete="new-password" placeholder="${account ? '至少 6 位' : '默认 123456'}" value="${account ? '' : defaultPassword}"></label>
       <label class="people-check"><input id="peopleActive" type="checkbox" ${account?.active === false ? '' : 'checked'}>允许登录</label>
+      ${account?.active ? `<div class="profile-reset"><button class="people-secondary" type="button" data-action="people-reset-code" data-id="${esc(account.id)}">生成密码重置码</button><output style="display:block;overflow-wrap:anywhere;user-select:text"></output></div>` : ''}
     </div>`
   }
 
@@ -169,11 +170,12 @@ export function usePeople({ $, esc, render, renderOverlay, refresh, saveState, f
     const person = get(editor.id)
     const deleting = editor.mode === 'delete'
     const [title, english] = person ? titleParts(person) : ['', '']
-    return `<div class="dialog-back people-dialog-back" data-action="people-close"><section class="dialog people-dialog" role="dialog" aria-modal="true" aria-labelledby="peopleDialogTitle" data-action="stop">
+    return `<div class="dialog-back people-dialog-back" data-action="people-close"><section class="dialog people-dialog ${deleting ? '' : 'profile-editor'}" role="dialog" aria-modal="true" aria-labelledby="peopleDialogTitle" data-action="stop">
       <div class="people-modal-head">
-        <div>${deleting ? '' : '<div class="people-eyebrow">MEMBER PROFILE</div>'}
+        ${deleting ? '' : `<span class="profile-icon">${icon('users')}</span>`}
+        <div>
           <h2 id="peopleDialogTitle">${deleting ? '删除人员' : person ? '编辑人员' : '新增人员'}</h2>
-          <p>${deleting ? '该成员将从项目及任务负责人中移除，登录账号也会一并删除。总 TIMELINE 保留原负责人姓名。' : managesAccounts() ? '成员资料和登录账号在这里一起维护' : '维护成员基础资料'}</p>
+          ${deleting ? '<p>该成员将从项目及任务负责人中移除，登录账号也会一并删除。总 TIMELINE 保留原负责人姓名。</p>' : ''}
         </div>
         <button type="button" class="people-icon-button" data-action="people-close" aria-label="关闭">${icon('close')}</button>
       </div>
@@ -181,15 +183,16 @@ export function usePeople({ $, esc, render, renderOverlay, refresh, saveState, f
         <div class="people-modal-footer"><button type="button" id="peopleCancelDelete" class="people-secondary" data-action="people-close">取消</button><button type="button" class="people-primary people-confirm-delete" data-action="people-confirm-delete">确认删除</button></div>`
       : `<form id="peopleForm">
         <div class="people-modal-body">
+          <h3>基本资料</h3>
           <label class="field">姓名<input id="peopleName" type="text" required maxlength="80" placeholder="请输入姓名" value="${esc(person?.name || '')}"></label>
-          <label class="field">职位（中文）<input id="peopleTitle" type="text" required maxlength="200" placeholder="例如：视频剪辑师" value="${esc(title)}"></label>
-          <label class="field">职位（英文，可选）<input id="peopleEnglish" type="text" maxlength="160" placeholder="例如：Video Editor" value="${esc(english)}"></label>
           <label class="field">所属部门<input id="peopleGroup" type="text" maxlength="100" list="peopleGroups" placeholder="选择或输入部门" value="${esc(person?.department || '')}"></label>
-          <label class="field">企业微信 UserID（选填）<input id="peopleWecom" maxlength="64" placeholder="用于群内 @ 提醒，请填写成员账号" value="${esc(person?.wecomId || '')}"></label>
+          <label class="field">职位（中文）<input id="peopleTitle" type="text" required maxlength="200" placeholder="例如：视频剪辑师" value="${esc(title)}"></label>
+          <label class="field">职位（英文，选填）<input id="peopleEnglish" type="text" maxlength="160" placeholder="例如：Video Editor" value="${esc(english)}"></label>
+          <label class="field profile-wide">企业微信 UserID（选填）<input type="text" id="peopleWecom" maxlength="64" placeholder="用于群内 @ 提醒，请填写成员账号" value="${esc(person?.wecomId || '')}"></label>
           <datalist id="peopleGroups">${groups().filter(group => group !== '未分组').map(group => option(group, group)).join('')}</datalist>
           ${accountFields(person)}
         </div>
-        <div class="people-modal-footer"><button type="button" class="people-secondary" data-action="people-close">取消</button><button type="submit" class="people-primary">保存人员</button></div>
+        <div class="people-modal-footer"><button type="button" class="people-secondary" data-action="people-close">取消</button><button type="submit" class="people-primary">${person ? '保存修改' : '新增人员'}</button></div>
       </form>`}
     </section></div>`
   }
@@ -214,7 +217,7 @@ export function usePeople({ $, esc, render, renderOverlay, refresh, saveState, f
     if (!managesAccounts()) return null
     let username = $('#peopleUsername')?.value.trim() || ''
     let password = $('#peoplePassword')?.value || ''
-    const role = $('#peopleRole')?.value === 'admin' ? 'admin' : 'member'
+    const role = $('#peopleRole')?.value || 'member'
     const active = $('#peopleActive')?.checked !== false
     if (!existingAccount) {
       if (!username) username = suggestedUsername(name)

@@ -1,5 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue"
+import OwnerPicker from "./OwnerPicker.vue"
+import ProjectMembers from "./ProjectMembers.vue"
 import ProjectOwners from "./ProjectOwners.vue"
 import AttachmentPreview from "./AttachmentPreview.vue"
 import TimelineHistory from "./TimelineHistory.vue"
@@ -15,7 +17,7 @@ import SidebarAccount from "./SidebarAccount.vue"
 import { authStatus, changePassword, logout } from "./auth.js"
 import { useTimeline } from "./timeline.js"
 
-const { historyTotal, historyCalendar, view, start, reloadWorkspace, setSession, toggleMineOnly, calendarPointerDown, saveOwners, click, change, input, submit, dblclick, keydown, focusout, exportDeliveryXlsx, exportXlsx, exportPdf, print,
+const { can, saveMembers, historyTotal, historyCalendar, view, start, reloadWorkspace, setSession, toggleMineOnly, calendarPointerDown, saveOwners, click, change, input, submit, dblclick, keydown, focusout, exportDeliveryXlsx, exportXlsx, exportPdf, print,
   permissionModules, permissionActions, defaultPermissions, savePermissions, saveProjectSettings, removeSettingsProject } = useTimeline()
 const historyOpen = ref(false)
 const taskDelivery = ref(null)
@@ -48,7 +50,7 @@ const navigation = [
 ]
 const pageTitle = computed(() => navigation.flatMap(group => group.items).find(item => item.id === view.page)?.title ?? "项目 TIMELINE")
 const projectPicker = computed(() => {
-  if (["projects", "people", "permissions", "history"].includes(view.page)) return null
+  if (["projects", "people", "permissions", "history","empty"].includes(view.page)) return null
   if (view.page === "production") {
     if (!view.productionProjectId) return null
     return { id: "totalTimelineProjectSelect", label: "总TIMELINE项目", value: view.productionProjectId, options: view.productionProjects }
@@ -86,6 +88,8 @@ async function onSubmit(event) {
 }
 async function signOut() {
   await logout()
+  historyOpen.value=false
+  categoryExport.value=null
   user.value = null
   view.ready = false
   setSession(null)
@@ -150,9 +154,9 @@ onMounted(async () => {
 <div v-if="view.ready" class="shell" :inert="view.movingTask" @pointerdown="calendarPointerDown">
  <aside class="sidebar">
   <div class="brand"><span class="brand-mark">TL</span><span><strong>TIMELINE STUDIO</strong><small>多项目智能排期工作台</small></span></div>
-  <template v-for="group in navigation" :key="group.title">
+  <template v-for="group in (view.admin ? navigation : navigation.slice(0,1))" :key="group.title">
    <div class="nav-label">{{ group.title }}</div>
-   <button v-for="item in group.items" :key="item.id" class="nav-btn" :data-page="item.id" :aria-current="view.page === item.id ? 'page' : undefined"><span class="nav-icon">{{ item.icon }}</span>{{ item.title }}</button>
+   <button v-for="item in group.items.filter(item=>view.pages[item.id])" :key="item.id" class="nav-btn" :data-page="item.id" :aria-current="view.page === item.id ? 'page' : undefined"><span class="nav-icon">{{ item.icon }}</span>{{ item.title }}</button>
   </template>
   <div class="sidebar-foot">
    <SidebarAccount :user-name="user?.displayName || user?.username || ''" :username="user?.username || ''" :role="user?.role || ''"
@@ -160,7 +164,7 @@ onMounted(async () => {
   </div>
  </aside>
  <main class="main">
-  <WorkspaceHeader :title="pageTitle" :picker="projectPicker" :show-actions="!!projectPicker || view.page === 'projects'" show-print
+  <WorkspaceHeader  :allow-export="view.exportable" :allow-history="view.page==='production'?!!view.productionProjectId:!!view.projects.length" :title="pageTitle" :picker="projectPicker" :show-actions="!!projectPicker || view.page === 'projects'" show-print
    :system-permissions="view.page === 'permissions'" :mine-only="!!view.mineOnly" :show-mine="showMine"
    @history="historyOpen=true" @excel="download('Excel')" @pdf="download('PDF')" @print="print"
    @toggle-mine="toggleMineOnly" />
@@ -173,7 +177,7 @@ onMounted(async () => {
   </div>
   <div v-else-if="view.page !== 'permissions'" class="content" id="appContent" v-html="view.content"></div>
   <div v-show="view.page === 'permissions'" class="content" :id="view.page === 'permissions' ? 'appContent' : undefined">
-   <AccessControl :configuration="view.permissionsConfiguration" :defaults="defaultPermissions"
+   <AccessControl v-if="view.admin" :accounts="view.accounts" :configuration="view.permissionsConfiguration" :defaults="defaultPermissions"
     :modules="permissionModules" :actions="permissionActions" :saving="view.permissionsSaving" @save="savePermissions" />
   </div>
  </main>
@@ -184,7 +188,9 @@ onMounted(async () => {
 <TimelineHistory :sheet="historyTotal.historySheet" :calendar="historyCalendar" v-if="historyOpen" :total="view.page==='production'"
  :projects="view.page==='production' ? view.productionProjects : view.projects"
  :selected="view.page==='production' ? view.productionProjectId : view.scope" @close="historyOpen=false" />
-<ProjectEditor v-if="view.editingProject" :project="view.editingProject" @close="view.editingProject=null" @save="saveProjectSettings" @remove="removeSettingsProject" />
+<OwnerPicker v-if="view.ownerPicker" :picker="view.ownerPicker" :people="view.people" @close="view.ownerPicker=null" @pick="historyTotal.pickOwner(view.ownerPicker,$event);view.ownerPicker=null" />
+<ProjectMembers v-if="view.memberEditor" :editor="view.memberEditor" :save="saveMembers" @close="view.memberEditor=null" />
+<ProjectEditor v-if="view.editingProject" :can-edit="can('projects','edit',view.editingProject.id)" :can-delete="can('projects','delete',view.editingProject.id)" :project="view.editingProject" @close="view.editingProject=null" @save="saveProjectSettings" @remove="removeSettingsProject" />
 <ProjectOwners v-if="view.ownerEditor" :editor="view.ownerEditor" :save="saveOwners" @close="view.ownerEditor=null" />
 <div id="overlayRoot" v-html="view.overlay"></div>
 <div class="toast" id="toast" :class="{show: view.message}" role="status">{{ view.message }}</div>

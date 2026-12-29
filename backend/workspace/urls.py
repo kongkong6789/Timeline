@@ -2,7 +2,7 @@ from .version_api import history
 from django.urls import path
 
 from .auth import issue_reset, reset_password, auth_account, auth_accounts, auth_default_accounts, auth_login, auth_logout, auth_password, auth_setup, auth_status
-from .views import delivery_attachment, workspace
+from .views import authorize_export, delivery_attachment, workspace
 from .history_api import history_list, history_detail, history_restore
 
 urlpatterns = [
@@ -18,6 +18,7 @@ urlpatterns = [
     path("api/auth/accounts/defaults/", auth_default_accounts),
     path("api/auth/accounts/<uuid:account_id>/", auth_account),
     path("api/workspace/", workspace),
+    path("api/workspace/export/", authorize_export),
     path("api/workspace/attachments/<uuid:attachment_id>/", delivery_attachment),
     path("api/history/", history_list),
     path("api/history/<int:entry_id>/", history_detail),

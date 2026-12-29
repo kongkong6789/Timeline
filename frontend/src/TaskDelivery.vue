@@ -64,7 +64,7 @@ defineExpose({ exportRows: () => filtered.value.flatMap(project => project.tasks
         <div class="eyebrow">PROJECT DELIVERY / 项目执行</div>
         <h1>任务与交付物</h1>
       </div>
-      <button class="btn delivery-add no-print" type="button" data-action="add-delivery-task" :disabled="!projects.length">＋ 添加任务</button>
+      <button v-if="projects.some(p=>p.canCreate)" class="btn delivery-add no-print" type="button" data-action="add-delivery-task" :disabled="!projects.length">＋ 添加任务</button>
     </header>
 
     <section class="delivery-summary" aria-label="项目概况">
@@ -136,13 +136,13 @@ defineExpose({ exportRows: () => filtered.value.flatMap(project => project.tasks
                 <span v-if="!task.owners.length">—</span>
               </td>
               <td>
-                <button type="button" class="delivery-owners" data-action="edit-task-owners" :data-project="group.id"
+                <button :disabled="!group.canEdit" type="button" class="delivery-owners" data-action="edit-task-owners" :data-project="group.id"
                   :data-id="task.id" :aria-label="'指定负责人：' + task.name" title="编辑任务负责人">
                   <span v-for="owner in task.owners" :key="owner.id" :title="owner.name + ' · ' + owner.title">{{ owner.name }}</span>
                   <span v-if="!task.owners.length" class="delivery-unassigned">＋ 指定</span>
                 </button>
               </td>
-              <td class="delivery-edit-col"><button class="delivery-edit" type="button" data-action="open-task" :data-project="group.id" :data-id="task.id" :aria-label="'编辑 ' + task.name" title="编辑任务">
+              <td class="delivery-edit-col"><button v-if="group.canEdit" class="delivery-edit" type="button" data-action="open-task" :data-project="group.id" :data-id="task.id" :aria-label="'编辑 ' + task.name" title="编辑任务">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H5v14h14v-7m-9 2 1-4 7-7 3 3-7 7z"/></svg>
               </button></td>
             </tr>

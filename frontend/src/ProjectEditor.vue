@@ -1,11 +1,11 @@
 <script setup>
 import { reactive } from 'vue'
-const { project } = defineProps({ project: { type: Object, required: true } })
+const { project, canEdit } = defineProps({ canEdit: Boolean, canDelete: Boolean, project: { type: Object, required: true } })
 const emit = defineEmits(['close', 'save', 'remove'])
 const { name, client, type, startDate, deadline } = project
 const form = reactive({ name, client, type, startDate, deadline })
 function save() {
-  emit('save', project.id, { ...form })
+  if(canEdit) emit('save', project.id, { ...form })
 }
 function remove() {
   if (window.confirm('确定删除「' + project.name + '」及其中的全部任务吗？此操作无法撤销。')) emit('remove', project.id)
@@ -20,7 +20,7 @@ function remove() {
         <h2>编辑项目</h2>
         <button class="icon" type="button" aria-label="关闭" @click="emit('close')"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
       </header>
-      <section>
+      <section :inert="!canEdit">
       <label class="field">项目名称<input type="text" v-model.trim="form.name" required maxlength="200"></label>
       <div class="grid-2">
         <label class="field">客户 / 品牌<input type="text" v-model.trim="form.client" maxlength="200"></label>
@@ -30,9 +30,9 @@ function remove() {
       </div>
       </section>
       <footer>
-        <button class="delete" type="button" @click="remove"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>删除项目</button>
+        <button v-if="canDelete" class="delete" type="button" @click="remove"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>删除项目</button>
         <button class="btn-line" type="button" @click="emit('close')">取消</button>
-        <button class="btn" :disabled="!form.name || !form.type">保存修改</button>
+        <button v-if="canEdit" class="btn" :disabled="!form.name || !form.type">保存修改</button>
       </footer>
     </form>
   </div>

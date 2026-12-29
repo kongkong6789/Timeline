@@ -11,7 +11,8 @@ from io import BytesIO
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
 
-from .auth import current_account, require_account
+from . import access
+from .auth import read_json, current_account, require_account
 from .models import DeliveryAttachment, Workspace
 
 SEED = json.loads(Path(__file__).with_name("seed.json").read_text(encoding="utf-8"))
@@ -222,15 +223,16 @@ def valid_payload(data):
 @ensure_csrf_cookie
 @require_http_methods(["GET", "PUT", "POST"])
 def workspace(request):
-    _, error = require_account(request)
+    account, error = require_account(request)
     if error:
         return error
     if request.method == "GET":
         record, _ = Workspace.objects.get_or_create(pk=1, defaults=SEED)
+        scope = access.scoped(record, account)
         response = JsonResponse({
-            "revision": record.revision, "projects": record.projects, "permissions": record.permissions,
-            "totalTimeline": record.total_timeline,
-            "people": record.people,
+            "revision": record.revision, "projects": scope["projects"], "permissions": scope["permissions"],
+            "totalTimeline": scope["total_timeline"],
+            "people": access.people_for(record, account),
         })
         response["Cache-Control"] = "no-store"
         return response
@@ -244,9 +246,6 @@ def workspace(request):
         return JsonResponse({"error": "项目、任务或权限数据格式无效。"}, status=400)
 
     revision = data["revision"]
-    extra = {"total_timeline": data["totalTimeline"]} if "totalTimeline" in data else {}
-    if "people" in data:
-        extra["people"] = data["people"]
     attachments = [entry for project in data["projects"] for task in project["tasks"]
                    for entry in task.get("deliveryAttachments", [])]
     references = {entry["id"]: entry["name"] for entry in attachments}
@@ -259,6 +258,15 @@ def workspace(request):
         record = Workspace.objects.select_for_update().filter(pk=1, revision=revision).first()
         if not record:
             return JsonResponse({"error": "其他页面已保存修改。请刷新后重新提交。"}, status=409)
+        try:
+            access.merge(record, account, data, files)
+        except PermissionError:
+            return access.denied()
+        if not valid_payload(data):
+            return JsonResponse({"error": "合并后的项目数据无效。"}, status=400)
+        extra = {"total_timeline": data["totalTimeline"], "people": data.get("people", record.people)}
+        references = {a["id"]: a["name"] for p in data["projects"] for t in p["tasks"]
+                      for a in t.get("deliveryAttachments", [])}
         existing = {str(key) for key in DeliveryAttachment.objects.filter(pk__in=references).values_list("pk", flat=True)}
         if existing | set(files) != set(references) or existing & set(files):
             transaction.set_rollback(True)
@@ -297,14 +305,41 @@ def record_history(request, before, data):
 
 @require_http_methods(["GET"])
 def delivery_attachment(request, attachment_id):
-    _, error = require_account(request)
+    account, error = require_account(request)
     if error:
         return error
+    if account.role != "admin":
+        record = Workspace.objects.get(pk=1)
+        keys = [p["id"] for p in record.projects
+                if access.allowed(record, account, "tasks", "view", "projects:" + p["id"])]
+        current = any(a["id"] == str(attachment_id) for p in record.projects if p["id"] in keys
+                      for t in p["tasks"] for a in t.get("deliveryAttachments", []))
+        if not current and not DeliveryAttachment.objects.filter(
+                pk=attachment_id, versions__kind="projects", versions__project_key__in=keys).exists():
+            return access.denied()
     attachment = get_object_or_404(DeliveryAttachment, pk=attachment_id)
     response = FileResponse(BytesIO(attachment.content), as_attachment=True,
                             filename=attachment.name, content_type="application/octet-stream")
     response["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+@require_http_methods(["POST"])
+def authorize_export(request):
+    account, error = require_account(request)
+    if error:
+        return error
+    data = read_json(request) or {}
+    module, ids = data.get("module"), data.get("ids")
+    if module not in access.MODULES or not strings(ids) or not ids:
+        return access.denied()
+    record = Workspace.objects.get(pk=1)
+    kind = "total_timeline" if module == "production" else "projects"
+    keys = {p["id"] for p in getattr(record, kind)}
+    if not set(ids) <= keys or not all(access.allowed(record, account, module, "export", kind + ":" + pid)
+                                       for pid in ids):
+        return access.denied()
+    return JsonResponse({"ok": True})
 
 
 def reject_constant(value):

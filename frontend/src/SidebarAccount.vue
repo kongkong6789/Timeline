@@ -39,7 +39,7 @@ onBeforeUnmount(() => {
     <div v-if="open" class="sidebar-account-menu" role="menu" aria-label="账号选项">
       <div class="sidebar-account-identity">
         <strong>{{ userName || username }}</strong>
-        <small v-if="username">{{ username }}<template v-if="role"> · {{ role === 'admin' ? '管理员' : '成员' }}</template></small>
+        <small v-if="username">{{ username }}<template v-if="role"> · {{ ({admin:'系统管理员',project_manager:'项目负责人',member:'项目成员',viewer:'只读访客'})[role] }}</template></small>
       </div>
       <button type="button" role="menuitem" @click="choose('password')">改密码</button>
       <button type="button" role="menuitem" class="sidebar-account-logout" @click="choose('logout')">退出</button>

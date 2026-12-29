@@ -415,7 +415,7 @@ th{font-size:11px}
 .portfolio-card:hover{border-color:color-mix(in srgb,var(--accent) 45%,white);box-shadow:0 7px 22px #172e4010;transform:translateY(-2px)}
 .portfolio-card-top{display:flex;justify-content:space-between;align-items:center;gap:7px}.portfolio-project-icon{width:45px;height:45px;border-radius:11px;background:color-mix(in srgb,var(--accent) 13%,white)}
 .portfolio-status{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border-radius:20px;font-size:11px;line-height:1.4;font-weight:650;white-space:nowrap;background:#edf1f5;color:#536273}.portfolio-status i{width:6px;height:6px;background:currentColor;border-radius:50%}.portfolio-status.is-active{background:#dcf4e9;color:#166b48}.portfolio-status.is-pending{background:#fff0ce;color:#925b0c}.portfolio-status.is-done{background:#e0ebff;color:#254fa1}
-.portfolio-identity{min-height:78px}.portfolio-card h3{font-size:16px;line-height:1.45;font-weight:750;color:#223143;margin:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.portfolio-identity p{font-size:12px;color:#6b7888;margin:6px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.portfolio-identity p span{padding:0 3px;color:#a0a8b2}
+.portfolio-identity{display:grid;gap:9px;min-width:0}.portfolio-card h3{font-size:16px;line-height:1.45;font-weight:750;color:#223143;margin:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .portfolio-metrics{display:grid;grid-template-columns:1fr 1fr;border:1px solid #e8edf1;border-radius:9px;background:#fff;padding:10px 0}.portfolio-metrics>div{padding:0 11px;min-width:0}.portfolio-metrics>div+div{border-left:1px solid #e8edf1}.portfolio-metrics span,.portfolio-dates span{display:block;font-size:11px;color:#758292;line-height:1.5}.portfolio-metrics strong{display:block;margin-top:4px;font-size:22px;line-height:1.2;color:var(--accent);font-weight:750;white-space:nowrap;font-variant-numeric:tabular-nums}.portfolio-metrics small{font-size:10px;font-weight:500;color:#758292}
 .portfolio-dates{display:flex;align-items:center;gap:7px;background:#f6f8fa;border-radius:8px;padding:10px 8px}.portfolio-dates>svg{flex:none;width:15px;height:15px;color:var(--accent)}.portfolio-dates>div{flex:1;min-width:0}.portfolio-dates strong{display:block;font-size:11px;font-weight:650;color:#344357;white-space:nowrap;font-variant-numeric:tabular-nums}.portfolio-dates .portfolio-date-arrow{color:#9aa5b2;font-size:12px;flex:none}
 .portfolio-progress-area{margin-top:auto}.portfolio-progress-label{display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:12px;color:#637182;margin-bottom:8px}.portfolio-progress-label small{font-size:10px;color:#8995a3;margin-left:3px}.portfolio-progress-label strong{color:var(--accent);font-size:13px}.portfolio-card .project-progress{height:7px;margin:0;background:color-mix(in srgb,var(--accent) 9%,#f1f4f7)}.portfolio-card .project-progress b{background:var(--accent)}
@@ -959,3 +959,48 @@ th{font-size:11px}
 .task-attachment-file button,.task-attachment-file a{border:0;background:none;margin:0;padding:2px;color:#087e77;font-size:12px;cursor:pointer;text-decoration:none}
 .task-attachment-file .attachment-filename{min-width:0;overflow-wrap:anywhere;text-align:left;color:#495e6a}
 .task-attachment-file :is(button,a):hover{text-decoration:underline}
+
+.member-project-list{display:grid;gap:8px;max-height:55dvh;overflow:auto}
+.member-project-list .btn-line{display:flex;justify-content:space-between;align-items:center;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.member-project-list .btn-line:hover{background:#f0faf8;color:#08776e;border-color:#c5e6e1}
+.member-project-list span{font-size:19px;color:#08776e}
+
+@media screen {
+ .calendar-component .event-calendar-header{
+  display:grid;align-items:center;grid-template-columns:minmax(232px,1fr) minmax(0,auto) minmax(232px,1fr);
+  gap:14px 24px;margin:0 0 18px;padding:2px 2px 0;
+ }
+ .event-calendar-header .calendar-heading{grid-area:1/2;justify-content:center;text-align:center;gap:6px 10px;max-width:min(60vw,640px)}
+ .event-calendar-header .calendar-heading h1{color:#172c40;font-size:20px;line-height:1.35;letter-spacing:-.3px;white-space:normal;overflow-wrap:anywhere}
+ .event-calendar-header .calendar-heading-brand{background:#e6f5f1;color:#08796f;padding:4px 9px;border-radius:7px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ .event-calendar-header .calendar-heading-range{display:flex;align-items:center;gap:7px;justify-content:center;flex-basis:100%;font-variant-numeric:tabular-nums;color:#62788b;font-size:13px}
+ .event-calendar-header .calendar-heading-range::before{content:"";height:15px;width:15px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='3'/%3E%3Cpath d='M3 10h18M7 3v4M17 3v4'/%3E%3C/svg%3E") center/contain no-repeat}
+ .event-calendar-header .calendar-header-right{display:flex;grid-area:1/3;justify-self:end;gap:10px}
+ .calendar-header-right button{min-height:40px;padding:9px 15px;font-size:13px;font-weight:600;border-radius:10px}
+ .calendar-header-right .calendar-plain-btn{color:#324a60;border-color:#dae4ec}
+ .calendar-header-right .calendar-plain-btn:hover{color:#08776e;border-color:#abd9d2;background:#f3faf9}
+ .calendar-header-right .calendar-primary-btn{background:#087e77;border-color:#087e77;box-shadow:0 3px 7px #087e771a}
+ .calendar-header-right .calendar-primary-btn:hover{background:#066b65}
+ @media(max-width:1050px){
+  .calendar-component .event-calendar-header{grid-template-columns:1fr 1fr}
+  .event-calendar-header .calendar-heading{grid-area:1/1/2/-1;max-width:100%}
+  .event-calendar-header .calendar-header-right{grid-area:2/1/3/-1}
+ }
+ @media(max-width:640px){
+  .event-calendar-header .calendar-heading h1{font-size:17px}
+  .calendar-header-right button{padding:8px}
+ }
+}
+.task-detail #editTaskEnd{background:#f4f8f9;color:#425e6b} .task-detail #taskDateHint{color:#975507;font-size:13px;line-height:1.5}
+
+.portfolio-card .portfolio-owners{margin-top:0}
+.portfolio-card .portfolio-owners span{margin-right:auto}
+.portfolio-card .portfolio-owners svg{margin-left:0}
+.portfolio-card .portfolio-metrics,.portfolio-card .portfolio-dates{background:transparent;border:0;border-radius:0;padding:0}
+.portfolio-card .portfolio-metrics{margin-top:auto}
+.portfolio-card .portfolio-dates{display:grid;grid-template-columns:1fr 1fr;gap:0;align-items:start}
+.portfolio-card :is(.portfolio-metrics,.portfolio-dates)>div{padding:0 4px}
+.portfolio-card :is(.portfolio-metrics,.portfolio-dates)>div:last-child{border-left:1px solid #edf1f4;padding-left:16px}
+.portfolio-card .portfolio-dates strong{font-size:12px;margin-top:3px}
+.portfolio-card .portfolio-dates :is(svg,.portfolio-date-arrow){display:none}
+.portfolio-card .portfolio-card-actions{flex-wrap:wrap}

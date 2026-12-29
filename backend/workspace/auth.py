@@ -201,7 +201,7 @@ def auth_accounts(request):
     role = data.get("role", "member")
     if not valid_username(username) or not valid_password(password) or not display_name or len(display_name) > 80:
         return JsonResponse({"error": "请填写账号、姓名和至少 6 位密码。"}, status=400)
-    if role not in ("admin", "member") or not valid_person_id(person_id) or not known_person(person_id):
+    if role not in ("admin", "project_manager", "member", "viewer") or not valid_person_id(person_id) or not known_person(person_id):
         return JsonResponse({"error": "角色或关联人员无效。"}, status=400)
     if Account.objects.filter(username=username).exists():
         return JsonResponse({"error": "这个账号已经存在。"}, status=409)
@@ -294,11 +294,13 @@ def auth_account(request, account_id):
         if person_id and Account.objects.filter(person_id=person_id).exclude(pk=account.id).exists():
             return JsonResponse({"error": "这位成员已经开通了登录账号。"}, status=409)
         account.person_id = person_id
+    role_changed = False
     if "role" in data:
-        if data["role"] not in ("admin", "member"):
+        if data["role"] not in ("admin", "project_manager", "member", "viewer"):
             return JsonResponse({"error": "角色无效。"}, status=400)
         if account.id == admin.id and data["role"] != "admin":
             return JsonResponse({"error": "不能取消自己的管理员角色。"}, status=400)
+        role_changed = account.role != data["role"]
         account.role = data["role"]
     if "active" in data:
         if type(data["active"]) is not bool:
@@ -314,6 +316,8 @@ def auth_account(request, account_id):
         account.password_hash = make_password(data["password"])
         account.sessions.exclude(token_hash=token_hash(request.COOKIES.get(COOKIE, ""))).delete()
     account.save()
+    if role_changed:
+        account.sessions.all().delete()
     return JsonResponse({"account": public_account(account)})
 
 

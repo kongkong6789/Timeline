@@ -3,6 +3,7 @@ from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
+from . import access
 from .auth import require_account, read_json
 from .models import Workspace, TimelineVersion
 
@@ -11,7 +12,7 @@ from .models import Workspace, TimelineVersion
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
 def history(request):
-    _, error = require_account(request)
+    account, error = require_account(request)
     if error:
         return error
     kind = request.GET.get("kind")
@@ -21,6 +22,8 @@ def history(request):
     restore = request.method == "POST"
     query = Workspace.objects.select_for_update() if restore else Workspace.objects
     record = query.get(pk=1)
+    if not access.history_allowed(record, account, kind, key, restore):
+        return access.denied()
     projects = getattr(record, kind)
     index = next((i for i, p in enumerate(projects) if p["id"] == key), None)
     if index is None:

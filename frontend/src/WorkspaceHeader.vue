@@ -5,6 +5,8 @@ const props=defineProps({
   title: { type: String, required: true },
   picker: Object,
   showActions: Boolean,
+  allowExport: Boolean,
+  allowHistory: Boolean,
   showPrint: Boolean,
   systemPermissions: Boolean,
   mineOnly: Boolean,
@@ -115,7 +117,7 @@ onBeforeUnmount(() => {
       </button>
       <span v-if="picker && showActions" class="toolbar-divider" aria-hidden="true"></span>
       <div v-if="showActions" class="toolbar-actions">
-        <div class="toolbar-popover">
+        <div v-if="allowExport" class="toolbar-popover">
           <button type="button" class="btn-line toolbar-action toolbar-action-labeled" id="downloadBtn" title="下载" aria-label="下载" aria-haspopup="dialog" @click="togglePopover">
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
             <span>下载</span>
@@ -132,7 +134,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-        <div v-if="showPrint" class="toolbar-popover">
+        <div v-if="showPrint && allowExport" class="toolbar-popover">
           <button type="button" class="btn-line toolbar-action toolbar-action-labeled" id="printBtn" title="打印" aria-label="打印" aria-haspopup="dialog" @click="togglePopover">
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 17H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/><path d="M6 13h12"/></svg>
             <span>打印</span>
@@ -145,7 +147,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-        <button type="button" class="btn-line toolbar-action toolbar-action-labeled" aria-label="历史版本" title="历史版本" @click="emit('history')">
+        <button v-if="allowHistory" type="button" class="btn-line toolbar-action toolbar-action-labeled" aria-label="历史版本" title="历史版本" @click="emit('history')">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>
           <span>历史版本</span>
         </button>

@@ -14,6 +14,7 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
 
+from . import access
 from .auth import require_account
 from .history import record_changes, serialize, snapshot_of_history
 from .models import Workspace, WorkspaceHistory
@@ -23,13 +24,16 @@ from .views import valid_payload
 @ensure_csrf_cookie
 @require_http_methods(["GET"])
 def history_list(request):
-    _, error = require_account(request)
+    account, error = require_account(request)
     if error:
         return error
     entity_type = request.GET.get("type", "")
     entity_id = request.GET.get("id", "")
     if entity_type not in ("project", "total") or not entity_id:
         return JsonResponse({"error": "缺少 type（project/total）或项目 id。"}, status=400)
+    kind = "projects" if entity_type == "project" else "total_timeline"
+    if not access.history_allowed(Workspace.objects.get(pk=1), account, kind, entity_id):
+        return access.denied()
     query = WorkspaceHistory.objects.filter(entity_type=entity_type, entity_id=entity_id)
     total = query.count()
     try:
@@ -47,12 +51,15 @@ def history_list(request):
 
 @require_http_methods(["GET"])
 def history_detail(request, entry_id):
-    _, error = require_account(request)
+    account, error = require_account(request)
     if error:
         return error
     entry = WorkspaceHistory.objects.filter(pk=entry_id).first()
     if entry is None:
         return JsonResponse({"error": "历史版本不存在。"}, status=404)
+    kind = "projects" if entry.entity_type == "project" else "total_timeline"
+    if not access.history_allowed(Workspace.objects.get(pk=1), account, kind, entry.entity_id):
+        return access.denied()
     data = serialize(entry)
     data["snapshot"] = snapshot_of_history(entry)
     record = Workspace.objects.filter(pk=1).first()
@@ -76,12 +83,15 @@ def history_restore(request, entry_id):
     entry = WorkspaceHistory.objects.filter(pk=entry_id).first()
     if entry is None:
         return JsonResponse({"error": "历史版本不存在。"}, status=404)
+    record = Workspace.objects.get(pk=1)
+    kind = "projects" if entry.entity_type == "project" else "total_timeline"
+    if not access.history_allowed(record, account, kind, entry.entity_id, True):
+        return access.denied()
     snapshot = snapshot_of_history(entry)
     if snapshot is None:
         return JsonResponse({"error": "这个版本是删除记录，没有可还原的内容。"}, status=400)
 
     actor = (account.display_name or account.username or "") if account else ""
-    record = Workspace.objects.get(pk=1)
     before_projects = copy.deepcopy(record.projects)
     before_totals = copy.deepcopy(record.total_timeline)
     projects = copy.deepcopy(record.projects)

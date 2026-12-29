@@ -18,6 +18,8 @@ export async function loadWorkspace(onStatus) {
   // 可选回调：不传时保持上一次的 report（避免历史页等二次加载把 report 设成 undefined）
   if (typeof onStatus === 'function') report = onStatus
   const data = await request()
+  queued = undefined
+  pendingFiles.clear()
   revision = data.revision
   savedSnapshot = JSON.stringify({ projects: data.projects, permissions: data.permissions, totalTimeline: data.totalTimeline, people: data.people })
   if (typeof report === 'function') report('数据库已连接')
